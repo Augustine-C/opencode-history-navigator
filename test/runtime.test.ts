@@ -183,8 +183,8 @@ test("1,000 prompts share 24 ticks, hover only previews, animation settles and k
   expect(w.rail()).toBeNull()
 })
 
-test("the panel and rail render bounded native Markdown, with links navigating to the prompt", async () => {
-  const reply = "**Done** with `bun`\n\n- [Details](https://example.com)"
+test("panel and rail show one strong prompt line and two compact reply lines as one jump target", async () => {
+  const reply = "## Done\n\n- Run    `bun`\n- [Details](https://example.com)"
   const w = windowFixture(reply)
   w.panel.onFocus(w.props)
   await Promise.all(w.jobs)
@@ -192,33 +192,36 @@ test("the panel and rail render bounded native Markdown, with links navigating t
   const panel = w.list().renderRow(999).args[1][0]
   const card = w.preview().args[1][0]
   for (const item of [panel, card]) {
-    const [, , prompt, body, footer] = item.args[1]
+    const [, header, body, footer] = item.args[1]
+    const [prompt, number] = header.args[1]
     expect(prompt.type).toBe("text")
-    expect(body.args[0]).toMatchObject({ clip: true, maxH: 72 })
-    const md = body.args[1][0]
-    expect(md.type).toBe("markdown")
-    expect(md.args[0]).toMatchObject({ source: reply, selectable: false })
+    expect(prompt.args[1]).toMatchObject({ color: "text-strong", weight: "semibold", noWrap: true, truncate: true })
+    expect(number.type).toBe("text")
+    expect(body.type).toBe("rich")
+    expect(body.args[0].map((part: any) => part.text ?? part).join("")).toBe("Done · Run bun · Details")
+    expect(body.args[1]).toMatchObject({ color: "text-muted", maxLines: 2, selectable: false })
     expect(footer.type).toBe("row")
-    md.args[0].onLink({ href: "https://example.com" })
+    item.args[0].onPress()
   }
   expect(w.jumps).toEqual(["u999", "u999"])
   expect(w.preview()).toBeNull()
 })
 
-test("offline summaries render Markdown while status messages stay plain", () => {
+test("offline replies stay compact and labelled while status messages stay plain", () => {
   const w = windowFixture()
   w.services.Server.IsLive = () => false
   w.services.Timeline.Turns = () => [
-    { messageId: "u1", role: "user", text: "First", timestamp: 100 },
+    { messageId: "u1", role: "user", text: "First\n  question", timestamp: 100 },
     { messageId: "a1", role: "assistant", text: "*Summary*", timestamp: 101 },
     { messageId: "u2", role: "user", text: "Second", timestamp: 102 },
   ]
   w.services.Sessions.RoutedChanged.Fire()
   const list = w.list()
   const first = list.renderRow(0).args[1][0].args[1]
-  expect(first[1].args[1][1].args[0]).toBe("history.summary")
-  expect(first[3].args[1][0].args[0].source).toBe("*Summary*")
-  const status = list.renderRow(1).args[1][0].args[1][3]
+  expect(first[1].args[1][0].args[0]).toBe("First question")
+  expect(first[2].args[0]).toEqual([{ text: "Summary", italic: true }])
+  expect(first[3].args[1][0].args[0]).toBe("history.summary")
+  const status = list.renderRow(1).args[1][0].args[1][2]
   expect(status.type).toBe("text")
   expect(status.args[0]).toBe("history.unavailable")
 })

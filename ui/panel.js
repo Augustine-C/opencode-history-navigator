@@ -38,7 +38,7 @@ function panel(env, props) {
         w: "full",
         grow: 1,
         count: rows.length,
-        estimatedRowHeight: 132,
+        estimatedRowHeight: 96,
         version: state.revision,
         rowVersions: state.versions.map((v, i) => v * 2 + (i === active ? 1 : 0)),
         rowKey: (index) => rows[index].id,

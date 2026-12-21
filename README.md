@@ -46,13 +46,13 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.0.6.zip -d dist/local
+unzip -o dist/history-navigator-1.0.7.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
 ## Navigate
 
-History rows and rail cards render assistant replies with OpenCode's native Markdown renderer. Prompts stay in plain text. Each preview shows up to four lines of body text or the equivalent height in formatted blocks. Click anywhere in the preview, including a link, to jump to the conversation. Open links from the full reply.
+History rows and rail cards show the prompt as a single bold line above a quieter, two-line reply excerpt. The preview folds whitespace and Markdown blocks into one paragraph, keeps inline emphasis and code, and shows link labels. Click anywhere on the card to jump to the full conversation.
 
 - Open a conversation and choose **Open conversation history** from the command palette, or pick **History** in the side panel's **+** menu. Narrow windows offer **History** under **More**.
 - Click a row to reveal its prompt. Scrolling the list by hand pauses automatic following. Click a row or reopen the panel to resume.
