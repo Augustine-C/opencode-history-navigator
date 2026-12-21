@@ -16,3 +16,10 @@ test("the GUI package export resolves to the same manifest as a local checkout",
 test("the distribution includes the desktop entry, runtime modules and translations", () => {
   expect(pkg.files).toEqual(expect.arrayContaining(["plugin.toml", "init.js", "data", "state", "ui", "locales"]))
 })
+
+test("Git installation requires no npm preparation in the bundled OpenCode CLI", () => {
+  // npm treats even a script named "build" as a reason to prepare Git dependencies.
+  for (const key of ["build", "prepare", "prepack", "preinstall", "install", "postinstall"]) {
+    expect(pkg.scripts).not.toHaveProperty(key)
+  }
+})

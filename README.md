@@ -30,7 +30,7 @@ Use the desktop app's own local server. Approve the plugin when prompted, then c
 
 ### From a ZIP
 
-Build the plugin with `bun run build` or use a packaged `history-navigator-*.zip`. Extract it into the desktop plugin directory for your platform. Check that the resulting manifest path matches the table below.
+Build the plugin with `bun run package:zip` or use a packaged `history-navigator-*.zip`. Extract it into the desktop plugin directory for your platform. Check that the resulting manifest path matches the table below.
 
 | OS | Manifest location |
 | --- | --- |
@@ -79,7 +79,7 @@ Use [Bun](https://bun.sh/) and the `zip` command. Run these commands from the re
 
 ```sh
 bun run test
-bun run build
+bun run package:zip
 ```
 
 Run `bun run check` to test and package together. The build reads the version from `plugin.toml` and writes `dist/history-navigator-<version>.zip`. The archive includes only the plugin files, README and license.
