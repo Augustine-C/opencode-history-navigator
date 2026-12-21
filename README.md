@@ -42,10 +42,12 @@ At the next desktop launch, review the plugin trust prompt.
 
 ### From source
 
-To try the source from this repository for one launch, use the official desktop executable and an absolute path. The name of the executable varies by platform.
+For a local test, unpack the build into a separate directory so the hot reloader only scans the plugin's runtime files. The desktop executable name varies by platform.
 
 ```sh
-opencode-desktop --plugin-dir "$PWD" --plugin-hot
+bun run package:zip
+unzip -o dist/history-navigator-1.0.4.zip -d dist/local
+opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
 ## Navigate
@@ -66,6 +68,8 @@ The latest turn uses the desktop's current message window. While the session sta
 A completed compaction clears earlier readings until a new measurement arrives. A dash means the turn is still running or a comparison lacks a reading. The first reading after a missing baseline is available in the tooltip, and the next turn resumes normal comparisons.
 
 ## Loading and limits
+
+With **Keep side panel open across sessions** enabled, version 1.0.4 uses the visibility of History and built-in side tabs such as Context and Review to locate the divider. For an empty side region or an unrecognized plugin, Desktop 2.6.6 can still report the previous per-session state.
 
 The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
 

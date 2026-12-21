@@ -87,7 +87,8 @@ function windowFixture() {
     Layout: {
       Focus() {},
       OpenPanel() {},
-      PanelState: () => "closed",
+      PanelState: (_panel: string, _session: string) => "closed",
+      StoredPanels: (_session: string): string[] => [],
       Narrow: () => false,
       RegionOpen: (_: string) => false,
       SideWidth: () => 800,
@@ -344,6 +345,38 @@ test("rail and preview follow the visible side region without reserving a window
   layout.RegionOpen = () => false
   expect(w.rail().args[0].pin.right).toBe(16)
   expect(w.preview().args[0].w).toBe(320)
+})
+
+test("shared side panel visibility overrides stale per-session flags for both overlays", () => {
+  const w = windowFixture()
+  const layout = w.services.Layout
+  const tabs = ["history-navigator:history", "context:main", "review:changes", "file:a.ts", "browser:1"]
+  layout.StoredPanels = (id) => id === w.props.sessionId ? tabs : []
+  layout.SideWidth = () => 340
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 0.5 })
+  for (const active of tabs) {
+    layout.RegionOpen = () => false
+    layout.PanelState = (key, id) => key === active && id === w.props.sessionId ? "visible" : "listed"
+    expect(w.rail().args[0].pin.right).toBe(364)
+    expect(w.preview().args[0].pin.right).toBe(404)
+
+    layout.RegionOpen = () => true
+    layout.PanelState = (key) => key === active ? "selected" : "listed"
+    expect(w.rail().args[0].pin.right).toBe(16)
+    expect(w.preview().args[0].pin.right).toBe(56)
+  }
+})
+
+test("a bottom terminal does not move the rail, and narrow views ignore visible tabs", () => {
+  const w = windowFixture()
+  const layout = w.services.Layout
+  layout.StoredPanels = () => ["terminal:shell"]
+  layout.PanelState = () => "visible"
+  expect(w.rail().args[0].pin.right).toBe(16)
+  layout.StoredPanels = () => ["terminal:shell", "context:main"]
+  expect(w.rail().args[0].pin.right).toBe(824)
+  layout.Narrow = () => true
+  expect(w.rail().args[0].pin.right).toBe(16)
 })
 
 test("narrow windows ignore the folded side region and mirrored layouts align both overlays", () => {

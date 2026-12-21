@@ -3,8 +3,26 @@
 const railWidth = 36
 const previewGap = 4
 
+// Desktop 2.6.6 RegionOpen reads the session's saved flag even when the
+// visibility preference is shared across sessions. PanelState honors both.
+// StoredPanels includes bottom docks, so only use known side tabs as evidence.
+const sidePlugins = new Set(["history-navigator", "context", "review", "file", "browser", "details", "sources", "btw"])
+
+function sideVisible(Layout, sessionId) {
+  if (Layout.Narrow()) return false
+  let hidden = false
+  for (const tab of Layout.StoredPanels(sessionId)) {
+    if (!sidePlugins.has(tab.slice(0, tab.indexOf(":")))) continue
+    const state = Layout.PanelState(tab, sessionId)
+    if (state === "visible") return true
+    if (state === "selected") hidden = true
+  }
+  // An empty side region can still show the new-tab launcher.
+  return !hidden && Layout.RegionOpen(sessionId)
+}
+
 function placement({ Layout, I18n }, props, total) {
-  const split = !Layout.Narrow() && Layout.RegionOpen(props.sessionId)
+  const split = sideVisible(Layout, props.sessionId)
   const side = split ? Layout.SideWidth() : 0
   // Keep pointer events clear of the timeline scrollbar and pane resize handle.
   const inset = side + (split ? 24 : 16)
