@@ -367,6 +367,43 @@ test("shared side panel visibility overrides stale per-session flags for both ov
   }
 })
 
+test("the rail and preview stay with the chat across third-party tab switches and resizes", () => {
+  const w = windowFixture()
+  const layout = w.services.Layout
+  const tabs = ["terminal:shell", "history-navigator:history", "context:main", "daily-notes:notes", "custom:doc:42"]
+  let active = tabs[1]
+  let hidden = false
+  layout.StoredPanels = () => tabs
+  layout.PanelState = (key) => {
+    if (key === "terminal:shell") return "visible"
+    if (key !== active) return "listed"
+    return hidden ? "selected" : "visible"
+  }
+  layout.SideWidth = () => 340
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 0.5 })
+  for (active of tabs.slice(1)) {
+    expect(w.rail().args[0].pin.right).toBe(364)
+    expect(w.preview().args[0].pin.right).toBe(404)
+  }
+  layout.SideWidth = () => 420
+  expect(w.rail().args[0].pin.right).toBe(444)
+  expect(w.preview().args[0].pin.right).toBe(484)
+  hidden = true
+  layout.RegionOpen = () => true
+  expect(w.rail().args[0].pin.right).toBe(16)
+  expect(w.preview().args[0].pin.right).toBe(56)
+})
+
+test("a third-party tab can be the only side tab in a restored session", () => {
+  const w = windowFixture()
+  const layout = w.services.Layout
+  layout.StoredPanels = () => ["terminal-tools:console"]
+  layout.PanelState = () => "visible"
+  expect(w.rail().args[0].pin.right).toBe(824)
+  layout.Narrow = () => true
+  expect(w.rail().args[0].pin.right).toBe(16)
+})
+
 test("a bottom terminal does not move the rail, and narrow views ignore visible tabs", () => {
   const w = windowFixture()
   const layout = w.services.Layout

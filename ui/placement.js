@@ -5,14 +5,13 @@ const previewGap = 4
 
 // Desktop 2.6.6 RegionOpen reads the session's saved flag even when the
 // visibility preference is shared across sessions. PanelState honors both.
-// StoredPanels includes bottom docks, so only use known side tabs as evidence.
-const sidePlugins = new Set(["history-navigator", "context", "review", "file", "browser", "details", "sources", "btw"])
-
 function sideVisible(Layout, sessionId) {
   if (Layout.Narrow()) return false
   let hidden = false
   for (const tab of Layout.StoredPanels(sessionId)) {
-    if (!sidePlugins.has(tab.slice(0, tab.indexOf(":")))) continue
+    // StoredPanels omits pane locations. Ignore the built-in terminal dock
+    // and pass every other tab's full key (including instance IDs) to the host.
+    if (tab.startsWith("terminal:")) continue
     const state = Layout.PanelState(tab, sessionId)
     if (state === "visible") return true
     if (state === "selected") hidden = true

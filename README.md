@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.0.4.zip -d dist/local
+unzip -o dist/history-navigator-1.0.5.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -69,7 +69,7 @@ A completed compaction clears earlier readings until a new measurement arrives. 
 
 ## Loading and limits
 
-With **Keep side panel open across sessions** enabled, version 1.0.4 uses the visibility of History and built-in side tabs such as Context and Review to locate the divider. For an empty side region or an unrecognized plugin, Desktop 2.6.6 can still report the previous per-session state.
+With **Keep side panel open across sessions** enabled, the rail follows the visible tab, including third-party plugin tabs. Desktop 2.6.6 exposes tab visibility without the dock location. History Navigator ignores the built-in terminal and treats other tabs as side tabs. A third-party bottom dock can therefore move the rail when the side panel is closed. An empty side region falls back to the session's saved state.
 
 The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
 
