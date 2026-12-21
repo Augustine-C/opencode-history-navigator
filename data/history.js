@@ -1,0 +1,156 @@
+const metrics = require("./metrics")
+
+// Discard tool output, reasoning, file contents and provider metadata before retaining a page.
+function compact(message) {
+  const base = { id: message.id, type: message.type }
+  if (message.type === "user") {
+    return { ...base, text: (message.text || "").trim().slice(0, 600), created: message.time.created }
+  }
+  if (message.type === "assistant") {
+    let text = ""
+    for (const part of message.content) {
+      if (part.type !== "text" || !part.text.trim()) continue
+      text = (text ? text + " " : "") + part.text.trim()
+      if (text.length >= 600) break
+    }
+    return {
+      ...base,
+      text: text.slice(0, 600),
+      completed: message.time.completed,
+      context: metrics.snapshot(message),
+      failed: !!message.error,
+    }
+  }
+  if (message.type === "compaction") return { ...base, completed: message.status === "completed" }
+  if (message.type === "idle") return { ...base, outcome: message.outcome }
+  return base
+}
+
+function entry(id, text, createdAt) {
+  return { id, user: { messageId: id, text, createdAt }, steps: 0, status: "pending", compacted: false }
+}
+
+// Keep individual step IDs for active-anchor lookup, including steps that have no public text.
+function summarize(messages, busy, atStart, windowStart, observed) {
+  const rows = []
+  let current
+  let compressed = false
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
+    if (current) current.end = message.type === "user" || message.type === "shell" ? i : i + 1
+    if (message.type === "user") {
+      current = entry(message.id, message.text, message.created)
+      current.start = i
+      current.end = i + 1
+      current.ids = []
+      current.compacted = compressed
+      compressed = false
+      rows.push(current)
+    } else if (message.type === "idle" || message.type === "shell") {
+      if (current && message.outcome === "failed") current.status = "failed"
+      if (current && message.outcome === "interrupted") current.status = "interrupted"
+      current = undefined
+    } else if (message.type === "compaction" && message.completed) {
+      if (current) current.compacted = true
+      else compressed = true
+    } else if (current && message.type === "assistant") {
+      current.ids.push(message.id)
+      current.steps++
+      current.status = message.failed ? "failed" : "completed"
+      if (message.text) {
+        current.assistant = { messageId: message.id, text: message.text, completedAt: message.completed }
+      }
+    }
+  }
+  if (current && busy) current.status = "running"
+  // Manual compaction can follow the last idle marker, without another prompt.
+  if (compressed && rows.length) {
+    rows[rows.length - 1].compacted = true
+    rows[rows.length - 1].end = messages.length
+  }
+  let previous
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (row.status === "running") continue
+    const latest = i === rows.length - 1
+    const usage = metrics.reading(messages, row, atStart, latest ? windowStart : observed?.get(row.id))
+    row.context = metrics.compare(usage, previous, atStart && i === 0)
+    previous = row.context
+    if (row.needsPrevious && rows[i + 1]) rows[i + 1].needsBaseline = true
+  }
+  if (!atStart && rows.length) rows[0].needsPrevious = true
+  return rows
+}
+
+// A Timeline summary merges all steps. Keep it separate from the last public reply
+// and only display it as a labelled fallback when the original messages are unavailable.
+function buildIndex(turns, messages, busy, atStart, windowStart, observed) {
+  const details = summarize(messages, busy, atStart, windowStart, observed)
+  const byId = new Map()
+  for (const row of details) byId.set(row.id, row)
+  const timeline = []
+  let owner
+  for (const turn of turns) {
+    if (turn.role === "user") {
+      owner = byId.get(turn.messageId)
+      if (!owner) {
+        owner = entry(turn.messageId, (turn.text || "").trim().slice(0, 600), turn.timestamp)
+        owner.partial = true
+        owner.ids = []
+      }
+      timeline.push(owner)
+    } else if (owner && owner.partial) {
+      owner.steps = turn.steps
+      if (turn.text) owner.summary = turn.text.slice(0, 600)
+      owner.ids.push(turn.messageId)
+      owner.status = turn.completed ? "completed" : "running"
+      owner = undefined
+    }
+  }
+
+  // Both sources are contiguous windows ending at the newest prompt. Join by identity,
+  // never by timestamp (several prompts can arrive in the same millisecond).
+  const first = timeline.length ? details.findIndex((row) => row.id === timeline[0].id) : -1
+  const rows = first >= 0 ? details.slice(0, first).concat(timeline) : timeline.length ? timeline : details
+  const positions = new Map()
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    positions.set(row.id, i)
+    for (const id of row.ids) positions.set(id, i)
+  }
+  return { rows, positions }
+}
+
+// Compare only visible fields. Serializing the full history for each stream tick
+// also copies thousands of step IDs and preview strings that never changed.
+function sameRow(a, b) {
+  if (
+    !a ||
+    a.id !== b.id ||
+    a.steps !== b.steps ||
+    a.status !== b.status ||
+    a.user.text !== b.user.text ||
+    a.user.createdAt !== b.user.createdAt ||
+    a.assistant?.text !== b.assistant?.text ||
+    a.summary !== b.summary ||
+    a.compacted !== b.compacted ||
+    a.partial !== b.partial
+  )
+    return false
+  if (!a.context || !b.context) return a.context === b.context
+  const x = a.context
+  const y = b.context
+  return (
+    x.carried === y.carried &&
+    x.empty === y.empty &&
+    x.input === y.input &&
+    x.output === y.output &&
+    x.reasoning === y.reasoning &&
+    x.cacheRead === y.cacheRead &&
+    x.cacheWrite === y.cacheWrite &&
+    x.previous === y.previous &&
+    x.baseline === y.baseline
+  )
+}
+
+module.exports = { compact, buildIndex, sameRow }

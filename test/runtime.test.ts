@@ -1,0 +1,368 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { runInNewContext } from "node:vm"
+
+// Run the distributed CommonJS entry against an isolated host. The real desktop supplies
+// the two @opencode libraries and the task clock, none of which are Node modules.
+function windowFixture() {
+  const jobs = new Set<Promise<unknown>>()
+  const timers = new Map<Function, number>()
+  const frames: ((elapsed: number) => void)[] = []
+  const task = {
+    spawn(run: () => Promise<void>) {
+      const job = run()
+      jobs.add(job)
+      job.finally(() => jobs.delete(job))
+      return { cancel() {} }
+    },
+    delay(seconds: number, run: Function) {
+      timers.set(run, seconds)
+      return { cancel: () => timers.delete(run) }
+    },
+    defer(run: Function) {
+      return task.delay(0, run)
+    },
+    wait: () => new Promise<number>((done) => frames.push(done)),
+  }
+  function flush() {
+    for (const [run] of Array.from(timers)) if (timers.delete(run)) run()
+  }
+  const signal = () => {
+    const listeners: Function[] = []
+    let version = 0
+    return {
+      Version: () => version,
+      Connect: (run: Function) => listeners.push(run),
+      Fire(...args: unknown[]) {
+        version++
+        for (const listener of listeners) listener(...args)
+      },
+    }
+  }
+  const commands = new Map()
+  const slots = new Map()
+  const panels = new Map()
+  const session = { serverId: "local", id: "s", busy: false }
+  const jumps: string[] = []
+  const calls: string[] = []
+  let count = 1000
+  const data = (text: string) => ({
+    ok: true,
+    json: {
+      data: [{ type: "user", id: "u999", text, time: { created: 100 } }],
+      cursor: {},
+    },
+  })
+  const services = {
+    System: { Now: () => 1000 },
+    App: { ReducedMotion: () => false, VisibilityChanged: signal() },
+    Sessions: { Routed: () => session, RoutedChanged: signal(), Changed: signal() },
+    Timeline: {
+      ActiveMessage: () => "u3",
+      ActiveMessageChanged: signal(),
+      Changed: signal(),
+      ScrollToMessage: (_: string, id: string) => {
+        jumps.push(id)
+        return true
+      },
+      Turns: () =>
+        Array.from({ length: count }, (_, i) => ({
+          messageId: "u" + i,
+          role: "user",
+          text: "Prompt " + i,
+          timestamp: 100,
+        })),
+    },
+    Server: {
+      IsLive: () => true,
+      EncodeUri: encodeURIComponent,
+      async RequestAsync(_: string, url: string) {
+        calls.push(url)
+        if (url.includes("?")) return data("Last question")
+        return { ok: true, json: { data: {} } }
+      },
+    },
+    Theme: { Resolve: () => "#554433ff" },
+    Layout: {
+      Focus() {},
+      OpenPanel() {},
+      PanelState: () => "closed",
+      Narrow: () => false,
+      RegionOpen: (_: string) => false,
+      SideWidth: () => 800,
+    },
+    I18n: { T: (key: string) => key, Number: String, Date: String, Direction: () => "ltr" },
+  }
+  const ctx = {
+    GetService: (key: keyof typeof services) => services[key],
+    CreateSignal: signal,
+    AddPanel: (spec: any) => panels.set(spec.id, spec),
+    AddCommand: (spec: any) => commands.set(spec.id, spec),
+    AddSlot: (spec: any) => slots.set(spec.id, spec),
+    Disposing: signal(),
+  }
+  const ui = new Proxy(
+    {},
+    {
+      get:
+        (_, type) =>
+        (...args: any[]) => ({ type, args }),
+    },
+  )
+  function load(file: string): any {
+    const module = { exports: {} }
+    function require(name: string) {
+      if (name === "@opencode/ui") return ui
+      if (name === "@opencode/plugin") return { defineWindow: (setup: Function) => setup(ctx) }
+      return load(resolve(dirname(file), name + ".js"))
+    }
+    runInNewContext(readFileSync(file, "utf8"), { module, require, task }, { filename: file })
+    return module.exports
+  }
+  load(resolve(import.meta.dir, "../init.js"))
+  const props = { sessionId: "s", width: 1100, height: 780, active: true }
+  const render = (slot: string) => slots.get(slot).render({}, props)
+  const panel = panels.get("history")
+  return {
+    services,
+    session,
+    data,
+    calls,
+    jumps,
+    ctx,
+    jobs,
+    flush,
+    timers,
+    frames,
+    props,
+    panel,
+    commands,
+    changeCount: (value: number) => (count = value),
+    list: () => panel.render({}, props).args[1].at(-1).args[0],
+    slots,
+    rail: () => render("rail"),
+    preview: () => render("preview"),
+  }
+}
+
+test("1,000 prompts share 24 ticks, hover only previews, animation settles and keyboard jumps clamp", async () => {
+  const w = windowFixture()
+  const frame = w.rail()
+  const canvas = frame.args[1][0].args[0]
+  expect(canvas.shapes).toHaveLength(24)
+  expect(canvas.shapes.every((shape: any) => shape.rect[2] === 8)).toBe(true)
+  canvas.onPointerMove({ ny: 0.5 })
+  canvas.onPointerMove({ ny: 0.7 })
+  expect(w.jumps).toEqual([])
+  expect(w.preview()).toBeTruthy()
+  expect(w.frames).toHaveLength(1)
+  for (let i = 0; w.frames.length && i < 20; i++) {
+    w.frames.shift()!(1 / 60)
+    await Bun.sleep(0)
+  }
+  expect(w.frames).toHaveLength(0)
+  const shapes = w.rail().args[1][0].args[0].shapes
+  expect(shapes[16].rect[2]).toBeGreaterThan(shapes[14].rect[2])
+  frame.args[0].onHover({ entered: false })
+  w.preview().args[1][0].args[0].onHover({ entered: true })
+  expect(Array.from(w.timers.values())).not.toContain(0.14)
+  w.preview().args[1][0].args[0].onPress()
+  expect(w.jumps).toEqual(["u708"])
+  expect(w.preview()).toBeNull()
+  for (const keyName of ["Home", "ArrowUp", "PageDown", "End", "ArrowDown", "PageUp"]) frame.args[0].onKey({ keyName })
+  expect(w.jumps.slice(1)).toEqual(["u0", "u0", "u10", "u999", "u999", "u989"])
+  expect(w.calls).toEqual([])
+  w.commands.get("toggle").run()
+  expect(w.rail()).toBeNull()
+})
+
+test("panel virtualizes rows, follows the anchor and suspends following when manually scrolled", () => {
+  const w = windowFixture()
+  const list = w.list()
+  expect(list.count).toBe(1000)
+  expect(list.scrollToIndex).toBe(3)
+  expect(list.rowKey(11)).toBe("u11")
+  list.onScroll()
+  w.services.Timeline.ActiveMessageChanged.Fire("u12")
+  expect(w.list().scrollToIndex).toBeUndefined()
+  list.renderRow(43).args[1][0].args[0].onPress()
+  expect(w.list().scrollToIndex).toBe(43)
+  expect(w.jumps).toEqual(["u43"])
+  expect(w.calls).toEqual([])
+})
+
+test("switching servers with an identical session ID invalidates outstanding reads and delayed hovers", async () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  let release!: Function
+  w.services.Server.RequestAsync = (_, path) => {
+    w.calls.push(path)
+    return new Promise((done) => {
+      release = done
+    })
+  }
+  w.panel.onFocus(w.props)
+  w.panel.onFocus(w.props)
+  expect(w.calls).toHaveLength(1)
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 0.6 })
+  w.session.serverId = "remote"
+  w.changeCount(1)
+  w.services.Sessions.RoutedChanged.Fire()
+  release({ ok: true, json: { data: {} } })
+  await Promise.all(w.jobs)
+  w.flush()
+  expect(w.calls).toHaveLength(1)
+  expect(w.rail()).toBeNull()
+  expect(w.preview()).toBeNull()
+  expect(w.list().count).toBe(1)
+  w.services.Timeline.Changed.Fire()
+  w.ctx.Disposing.Fire()
+  expect(w.timers.size).toBe(0)
+})
+
+test("stream refresh coalesces ticks and immediately refreshes on completion", async () => {
+  const w = windowFixture()
+  w.session.busy = true
+  w.panel.onFocus(w.props)
+  await Promise.all(w.jobs)
+  for (let i = 0; i < 100; i++) w.services.Timeline.Changed.Fire()
+  expect([...w.timers.values()]).toEqual([1])
+  w.session.busy = false
+  w.services.Timeline.Changed.Fire()
+  expect([...w.timers.values()]).toEqual([0])
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls.filter((path) => path.includes("/message?"))).toHaveLength(2)
+})
+
+test("a vertical drag does not jump, a click does and reduced motion requires no animation frame", () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const canvas = w.rail().args[1][0].args[0]
+  canvas.onPointerMove({ ny: 0 })
+  expect(w.frames).toHaveLength(0)
+  expect(w.rail().args[1][0].args[0].shapes[0].rect[2]).toBe(28)
+  canvas.onPointerDown({ button: "left", y: 20 })
+  canvas.onPointerMove({ ny: 1, buttons: 1 })
+  canvas.onPointerUp({ button: "left", ny: 1, y: 240 })
+  expect(w.jumps).toBeEmpty()
+  canvas.onPointerDown({ button: "left", ny: 1, y: 239 })
+  canvas.onPointerUp({ button: "left", ny: 1, y: 239 })
+  expect(w.jumps).toEqual(["u999"])
+})
+
+test("a failed history request keeps the timeline visible and retry restores original message details", async () => {
+  const w = windowFixture()
+  const request = w.services.Server.RequestAsync
+  w.services.Server.RequestAsync = async () => {
+    throw Error("offline")
+  }
+  w.panel.onFocus(w.props)
+  await Promise.all(w.jobs)
+  expect(w.list().count).toBe(1000)
+  const header = w.panel.render({}, w.props).args[1][0]
+  const retry = header.args[1].find((node: any) => node?.type === "button")
+  expect(retry.args[0].text).toBe("history.retry")
+  w.services.Server.RequestAsync = request
+  retry.args[0].onPress()
+  await Promise.all(w.jobs)
+  expect(w.list().renderRow(999).args[1][0].args[0].label).toBe("Last question")
+})
+
+test("idle status triggers a final read while a closed panel defers reads until reopened", async () => {
+  const w = windowFixture()
+  w.session.busy = true
+  w.services.Sessions.RoutedChanged.Fire()
+  w.panel.onFocus(w.props)
+  await Promise.all(w.jobs)
+  w.session.busy = false
+  w.services.Sessions.Changed.Fire(w.session)
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
+  w.panel.onClose(w.props)
+  w.changeCount(1001)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
+  expect(w.list().count).toBe(1001)
+  w.panel.onFocus(w.props)
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(6)
+})
+
+test("a click keeps its preview target if the index grows under the pointer", () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const pointer = { button: "left", ny: 0.5, y: 120 }
+  w.rail().args[1][0].args[0].onPointerMove(pointer)
+  w.changeCount(1010)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  const canvas = w.rail().args[1][0].args[0]
+  canvas.onPointerDown(pointer)
+  canvas.onPointerUp(pointer)
+  expect(w.jumps).toEqual(["u500"])
+})
+
+test("a restored visible panel gets fresh measurements without another focus event", async () => {
+  const w = windowFixture()
+  w.services.Layout.PanelState = () => "visible"
+  w.services.Sessions.RoutedChanged.Fire()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(2)
+  expect(w.list().renderRow(999).args[1][0].args[0].label).toBe("Last question")
+})
+
+test("rail and preview follow the visible side region without reserving a window column", () => {
+  const w = windowFixture()
+  expect(w.slots.get("rail").at).toBe("window.overlay")
+  expect(w.slots.get("preview").at).toBe("window.overlay")
+  const layout = w.services.Layout
+  const frame = w.rail()
+  // A hidden region can still report its last width.
+  expect(frame.args[0].pin).toEqual({ right: 16, top: 270 })
+  expect(frame.args[0].h).toBe(240)
+  frame.args[1][0].args[0].onPointerMove({ ny: 0.5 })
+  expect(w.preview().args[0].pin.right).toBe(56)
+
+  // An open Context or Review also occupies space when History is closed.
+  layout.RegionOpen = (id) => id === w.props.sessionId
+  layout.SideWidth = () => 340
+  const rail = w.rail().args[0]
+  const preview = w.preview().args[0]
+  expect(rail.pin.right).toBe(364)
+  expect(preview.pin.right).toBe(rail.pin.right + rail.w + 4)
+  expect(preview.w).toBe(320)
+
+  layout.SideWidth = () => 750
+  expect(w.rail().args[0].pin.right).toBe(774)
+  expect(w.preview().args[0].pin.right).toBe(814)
+  expect(w.preview().args[0].w).toBe(270)
+  layout.RegionOpen = () => false
+  expect(w.rail().args[0].pin.right).toBe(16)
+  expect(w.preview().args[0].w).toBe(320)
+})
+
+test("narrow windows ignore the folded side region and mirrored layouts align both overlays", () => {
+  const w = windowFixture()
+  w.services.Layout.RegionOpen = () => true
+  w.services.Layout.Narrow = () => true
+  w.props.width = 360
+  w.props.height = 400
+  w.services.I18n.Direction = () => "rtl"
+  const frame = w.rail()
+  expect(frame.args[0].pin.left).toBe(16)
+  expect(frame.args[0].pin.top).toBeCloseTo(90)
+  const canvas = frame.args[1][0].args[0]
+  expect(canvas.shapes[0].rect[0]).toBe(4)
+  canvas.onPointerMove({ ny: 1 })
+  expect(w.preview().args[0].pin.left).toBe(56)
+  expect(w.preview().args[0].w).toBe(288)
+  w.props.width = 1100
+  w.services.Layout.Narrow = () => false
+  expect(w.rail().args[0].pin.left).toBe(824)
+  expect(w.preview().args[0].pin.left).toBe(864)
+})

@@ -1,0 +1,11 @@
+{
+  "name": "opencode-history-navigator",
+  "private": true,
+  "description": "Conversation navigation and context usage for OpenCode Desktop",
+  "license": "MIT",
+  "scripts": {
+    "test": "bun test ./test",
+    "build": "bun run scripts/package.ts",
+    "check": "bun run test && bun run build"
+  }
+}
