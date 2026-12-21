@@ -6,6 +6,30 @@ History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6](https:
 
 ## Install
 
+Choose one installation method. If you previously installed the ZIP, move its `history-navigator` directory out of the desktop plugins folder before switching to the GitHub package.
+
+### From GitHub
+
+Add the GitHub specifier to the existing `plugins` array in `~/.config/opencode/opencode.jsonc` (or `opencode.json`).
+
+```json
+{
+  "plugins": ["github:Augustine-C/opencode-history-navigator#main"]
+}
+```
+
+Alternatively, let the CLI add the same entry to your global configuration.
+
+```sh
+opencode plugin add 'github:Augustine-C/opencode-history-navigator#main'
+```
+
+OpenCode follows the `main` branch for updates. To pin a revision, replace `main` with its full commit hash. For a local checkout, use the absolute path to the repository directory in the same array.
+
+Use the desktop app's own local server. Approve the plugin when prompted, then check **Settings → Extensions → Plugins**. Open a conversation and run **Open conversation history** from the command palette. See the [OpenCode plugin configuration guide](https://opencode.ai/docs/plugins/) for project configuration and updates.
+
+### From a ZIP
+
 Build the plugin with `bun run build` or use a packaged `history-navigator-*.zip`. Extract it into the desktop plugin directory for your platform. Check that the resulting manifest path matches the table below.
 
 | OS | Manifest location |
@@ -14,7 +38,9 @@ Build the plugin with `bun run build` or use a packaged `history-navigator-*.zip
 | Windows | `%APPDATA%\rune-opencode\plugins\history-navigator\plugin.toml` |
 | Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/rune-opencode/plugins/history-navigator/plugin.toml` |
 
-At the next desktop launch, review the plugin trust prompt. Manage the plugin under **Settings → Extensions → Plugins**. The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
+At the next desktop launch, review the plugin trust prompt.
+
+### From source
 
 To try the source from this repository for one launch, use the official desktop executable and an absolute path. The name of the executable varies by platform.
 
@@ -40,6 +66,8 @@ The latest turn uses the desktop's current message window. While the session sta
 A completed compaction clears earlier readings until a new measurement arrives. A dash means the turn is still running or a comparison lacks a reading. The first reading after a missing baseline is available in the tooltip, and the next turn resumes normal comparisons.
 
 ## Loading and limits
+
+The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
 
 The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
 

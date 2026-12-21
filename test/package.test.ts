@@ -1,0 +1,18 @@
+import { expect, test } from "bun:test"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import pkg from "../package.json"
+
+test("the GUI package export resolves to the same manifest as a local checkout", async () => {
+  const fromPackage = createRequire(resolve(import.meta.dir, "../package.json"))
+  const manifest = fromPackage.resolve(pkg.name + "/gui-experimental")
+  expect(manifest).toBe(resolve(import.meta.dir, "../plugin.toml"))
+  expect(Bun.TOML.parse(await Bun.file(manifest).text())).toMatchObject({
+    id: "history-navigator",
+    version: pkg.version,
+  })
+})
+
+test("the distribution includes the desktop entry, runtime modules and translations", () => {
+  expect(pkg.files).toEqual(expect.arrayContaining(["plugin.toml", "init.js", "data", "state", "ui", "locales"]))
+})

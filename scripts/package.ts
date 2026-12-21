@@ -1,6 +1,7 @@
 import { $ } from "bun"
 import { mkdir, mkdtemp, rm, cp, rename } from "node:fs/promises"
 import { resolve } from "node:path"
+import pkg from "../package.json"
 
 const root = resolve(import.meta.dir, "..")
 const name = "history-navigator"
@@ -14,6 +15,7 @@ if (
 ) {
   throw new Error("Invalid plugin version")
 }
+if (manifest.version !== pkg.version) throw new Error("Version mismatch between plugin.toml and package.json")
 const out = resolve(root, "dist")
 await mkdir(out, { recursive: true })
 const temp = await mkdtemp(resolve(out, "history-"))
@@ -22,7 +24,7 @@ const archive = resolve(out, name + "-" + manifest.version + ".zip")
 
 try {
   await mkdir(folder)
-  for (const file of ["plugin.toml", "init.js", "README.md", "LICENSE", "data", "state", "ui", "locales"]) {
+  for (const file of [...pkg.files, "README.md", "LICENSE"]) {
     await cp(resolve(root, file), resolve(folder, file), { recursive: true })
   }
   await $`zip -qrX plugin.zip ${name}`.cwd(temp)
