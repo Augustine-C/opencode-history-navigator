@@ -9,6 +9,8 @@ function historyItem(env, row, index, preview) {
   const today = created && I18n.Date(created, "monthDayYear") === I18n.Date(System.Now(), "monthDayYear")
   const time = created ? I18n.Date(created, today ? "time" : "monthDayTime") : "—"
   const fallback = row.partial && (state.error || !env.Server.IsLive()) && row.summary
+  const reply = row.assistant?.text || fallback
+  const jump = () => nav.jump(row.id)
   const status =
     row.partial && !row.assistant
       ? I18n.T(state.error || !env.Server.IsLive() ? "history.unavailable" : "history.loading")
@@ -28,7 +30,7 @@ function historyItem(env, row, index, preview) {
       selected: active,
       hover: "surface-hover",
       radius: preview ? 10 : 5,
-      onPress: () => nav.jump(row.id),
+      onPress: jump,
       onHover: preview ? (event) => (event.entered ? nav.keep() : nav.leave()) : undefined,
     },
     [
@@ -48,15 +50,19 @@ function historyItem(env, row, index, preview) {
         maxLines: 2,
         wrap: true,
       }),
-      ui.text(row.assistant?.text || fallback || status, {
-        w: "full",
-        size: 13,
-        lineHeight: 18,
-        color: "text-weak",
-        dir: "auto",
-        maxLines: 3,
-        wrap: true,
-      }),
+      reply
+        ? ui.box({ w: "full", minW: 0, maxH: 72, clip: true }, [
+            ui.markdown({
+              source: reply,
+              w: "full",
+              size: 13,
+              lineHeight: 18,
+              dir: "auto",
+              selectable: false,
+              onLink: jump,
+            }),
+          ])
+        : ui.text(status, { w: "full", size: 13, lineHeight: 18, color: "text-weak", wrap: true }),
       ui.row({ w: "full", mt: 3, gap: 9, align: "center", wrap: true }, [
         ui.text(time, { size: 11, color: "text-muted", help: created ? I18n.Date(created, "dateTime") : undefined }),
         ui.text(I18n.T("history.steps", { count: row.steps }), { size: 11, color: "text-muted" }),

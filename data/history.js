@@ -1,21 +1,34 @@
 const metrics = require("./metrics")
+const excerptLimit = 600
+
+// Retain a bounded excerpt without splitting a UTF-16 surrogate pair.
+function excerpt(text) {
+  if (text.length <= excerptLimit) return text
+  const last = text.charCodeAt(excerptLimit - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? excerptLimit - 1 : excerptLimit)
+}
 
 // Discard tool output, reasoning, file contents and provider metadata before retaining a page.
 function compact(message) {
   const base = { id: message.id, type: message.type }
   if (message.type === "user") {
-    return { ...base, text: (message.text || "").trim().slice(0, 600), created: message.time.created }
+    return { ...base, text: excerpt((message.text || "").trim()), created: message.time.created }
   }
   if (message.type === "assistant") {
     let text = ""
     for (const part of message.content) {
-      if (part.type !== "text" || !part.text.trim()) continue
-      text = (text ? text + " " : "") + part.text.trim()
-      if (text.length >= 600) break
+      if (part.type !== "text") continue
+      // A heading or fence in a new part needs a block boundary. Four leading
+      // spaces or a tab can start an indented code block.
+      const block = part.text.trimEnd().replace(/^(?:[ \t]*\r?\n)+/, "")
+      if (!block) continue
+      const value = block.startsWith("    ") || block.startsWith("\t") ? block : block.trimStart()
+      text += (text ? "\n\n" : "") + value
+      if (text.length >= excerptLimit) break
     }
     return {
       ...base,
-      text: text.slice(0, 600),
+      text: excerpt(text),
       completed: message.time.completed,
       context: metrics.snapshot(message),
       failed: !!message.error,
@@ -94,14 +107,14 @@ function buildIndex(turns, messages, busy, atStart, windowStart, observed) {
     if (turn.role === "user") {
       owner = byId.get(turn.messageId)
       if (!owner) {
-        owner = entry(turn.messageId, (turn.text || "").trim().slice(0, 600), turn.timestamp)
+        owner = entry(turn.messageId, excerpt((turn.text || "").trim()), turn.timestamp)
         owner.partial = true
         owner.ids = []
       }
       timeline.push(owner)
     } else if (owner && owner.partial) {
       owner.steps = turn.steps
-      if (turn.text) owner.summary = turn.text.slice(0, 600)
+      if (turn.text) owner.summary = excerpt(turn.text)
       owner.ids.push(turn.messageId)
       owner.status = turn.completed ? "completed" : "running"
       owner = undefined

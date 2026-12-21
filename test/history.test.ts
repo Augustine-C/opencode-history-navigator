@@ -21,6 +21,23 @@ const index = (messages: unknown[], busy = false, atStart = true) =>
   buildIndex([], messages.map(compact), busy, atStart)
 
 describe("history", () => {
+  test("keeps Markdown blocks distinct across public text parts", () => {
+    const message = reply("a1", 100, "## Result\n\n- **Ready**")
+    message.content.push(
+      { type: "tool", text: "private" },
+      { type: "text", text: "   " },
+      { type: "text", text: "\r\n    run()" },
+      { type: "text", text: "```js\nconst count = 1\n```" },
+    )
+    expect(compact(message).text).toBe("## Result\n\n- **Ready**\n\n    run()\n\n```js\nconst count = 1\n```")
+  })
+
+  test("a preview never sends half an emoji at the excerpt boundary to Markdown", () => {
+    const prefix = "a".repeat(599)
+    expect(compact(reply("a1", 100, prefix + "🍊")).text).toBe(prefix)
+    expect(compact(reply("a2", 100, prefix.slice(1) + "🍊!")).text).toBe(prefix.slice(1) + "🍊")
+  })
+
   test("last public reply and last usage may belong to different steps", () => {
     const data = index([
       user("a"),

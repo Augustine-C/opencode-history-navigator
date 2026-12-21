@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 
 // Run the distributed CommonJS entry against an isolated host. The real desktop supplies
 // the two @opencode libraries and the task clock, none of which are Node modules.
-function windowFixture() {
+function windowFixture(reply?: string) {
   const jobs = new Set<Promise<unknown>>()
   const timers = new Map<Function, number>()
   const frames: ((elapsed: number) => void)[] = []
@@ -50,7 +50,12 @@ function windowFixture() {
   const data = (text: string) => ({
     ok: true,
     json: {
-      data: [{ type: "user", id: "u999", text, time: { created: 100 } }],
+      data: [
+        ...(reply
+          ? [{ type: "assistant", id: "a999", content: [{ type: "text", text: reply }], time: { completed: 101 } }]
+          : []),
+        { type: "user", id: "u999", text, time: { created: 100 } },
+      ],
       cursor: {},
     },
   })
@@ -176,6 +181,46 @@ test("1,000 prompts share 24 ticks, hover only previews, animation settles and k
   expect(w.calls).toEqual([])
   w.commands.get("toggle").run()
   expect(w.rail()).toBeNull()
+})
+
+test("the panel and rail render bounded native Markdown, with links navigating to the prompt", async () => {
+  const reply = "**Done** with `bun`\n\n- [Details](https://example.com)"
+  const w = windowFixture(reply)
+  w.panel.onFocus(w.props)
+  await Promise.all(w.jobs)
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
+  const panel = w.list().renderRow(999).args[1][0]
+  const card = w.preview().args[1][0]
+  for (const item of [panel, card]) {
+    const [, , prompt, body, footer] = item.args[1]
+    expect(prompt.type).toBe("text")
+    expect(body.args[0]).toMatchObject({ clip: true, maxH: 72 })
+    const md = body.args[1][0]
+    expect(md.type).toBe("markdown")
+    expect(md.args[0]).toMatchObject({ source: reply, selectable: false })
+    expect(footer.type).toBe("row")
+    md.args[0].onLink({ href: "https://example.com" })
+  }
+  expect(w.jumps).toEqual(["u999", "u999"])
+  expect(w.preview()).toBeNull()
+})
+
+test("offline summaries render Markdown while status messages stay plain", () => {
+  const w = windowFixture()
+  w.services.Server.IsLive = () => false
+  w.services.Timeline.Turns = () => [
+    { messageId: "u1", role: "user", text: "First", timestamp: 100 },
+    { messageId: "a1", role: "assistant", text: "*Summary*", timestamp: 101 },
+    { messageId: "u2", role: "user", text: "Second", timestamp: 102 },
+  ]
+  w.services.Sessions.RoutedChanged.Fire()
+  const list = w.list()
+  const first = list.renderRow(0).args[1][0].args[1]
+  expect(first[1].args[1][1].args[0]).toBe("history.summary")
+  expect(first[3].args[1][0].args[0].source).toBe("*Summary*")
+  const status = list.renderRow(1).args[1][0].args[1][3]
+  expect(status.type).toBe("text")
+  expect(status.args[0]).toBe("history.unavailable")
 })
 
 test("panel virtualizes rows, follows the anchor and suspends following when manually scrolled", () => {

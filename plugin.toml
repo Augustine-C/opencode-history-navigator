@@ -1,5 +1,5 @@
 id = "history-navigator"
 name = "History Navigator"
-version = "1.0.5"
+version = "1.0.6"
 contract = "1.22"
 description = "Navigate conversation history and inspect context growth"
