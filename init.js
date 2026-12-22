@@ -39,13 +39,9 @@ module.exports = plugin.defineWindow((ctx) => {
     render: (_, props) => panel(runtime, props),
     onFocus: (props) => {
       if (props.sessionId !== state.route?.id) return
-      state.panel = true
       state.following = true
       state.demand(state.activeId)
       state.changed.Fire()
-    },
-    onClose: (props) => {
-      if (props.sessionId === state.route?.id) state.panel = false
     },
   })
 

@@ -17,10 +17,10 @@ function createReader(server, session) {
     return res.json
   }
 
-  async function read(older) {
+  async function read(older, wanted = () => true) {
     const extend = older && !!cursor
     const boundary = extend ? revert : (await get(path)).data.revert?.messageID
-    if (disposed) return
+    if (disposed || !wanted()) return false
     const query = extend ? "cursor=" + server.EncodeUri(cursor) : "order=desc"
     const page = await get(path + "/message?limit=100&" + query)
     if (disposed) return
@@ -33,11 +33,12 @@ function createReader(server, session) {
     } else {
       const overlap = batch.length && boundary === revert ? messages.findIndex((m) => m.id === batch[0].id) : -1
       messages = overlap >= 0 ? messages.slice(0, overlap).concat(batch) : batch
-      if (overlap >= 0) return
+      if (overlap >= 0) return true
     }
     revert = boundary
     start = atStart
     cursor = atStart ? undefined : next
+    return true
   }
 
   return {

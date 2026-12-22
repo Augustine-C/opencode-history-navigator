@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { replySummary } from "../ui/summary"
+import { replySummary, createSummaryCache } from "../ui/summary"
 
 function text(source: string) {
   return replySummary(source).map((item) => typeof item === "string" ? item : item.text).join("")
@@ -24,4 +24,17 @@ test("fenced code stays literal, including a fence cut off by the excerpt limit"
   expect(text("```sh\n# comment\n  echo   **literal**\n```")).toBe("# comment echo **literal**")
   expect(text("~~~js\nconst n = 3\n  return n")).toBe("const n = 3 return n")
   expect(text("| Module | Status |\n|:---|---:|\n| API | Ready |")).toBe("Module | Status · API | Ready")
+})
+
+test("summary cache reuses spans, refreshes changed excerpts and bounds its working set", () => {
+  const summary = createSummaryCache(2)
+  const first = summary("a", "**a**")
+  expect(summary("a", "**a**")).toBe(first)
+  const changed = summary("a", "`b`")
+  expect(changed).toEqual([{ text: "b", mono: true }])
+  summary("b", "another")
+  expect(summary("a", "`b`")).toBe(changed)
+  summary("c", "third")
+  expect(summary("a", "`b`")).not.toBe(changed)
+  expect(summary("a", "")).toEqual([])
 })

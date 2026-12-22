@@ -46,6 +46,7 @@ function windowFixture(reply?: string) {
   const session = { serverId: "local", id: "s", busy: false }
   const jumps: string[] = []
   const calls: string[] = []
+  let visibleServer: string | undefined
   let count = 1000
   const data = (text: string) => ({
     ok: true,
@@ -92,7 +93,7 @@ function windowFixture(reply?: string) {
     Layout: {
       Focus() {},
       OpenPanel() {},
-      PanelState: (_panel: string, _session: string) => "closed",
+      PanelState: (_panel: string, _session: string) => (visibleServer === session.serverId ? "visible" : "closed"),
       StoredPanels: (_session: string): string[] => [],
       Narrow: () => false,
       RegionOpen: (_: string) => false,
@@ -143,6 +144,14 @@ function windowFixture(reply?: string) {
     frames,
     props,
     panel,
+    focus() {
+      visibleServer = session.serverId
+      panel.onFocus(props)
+    },
+    close() {
+      visibleServer = undefined
+      panel.onClose?.(props)
+    },
     commands,
     changeCount: (value: number) => (count = value),
     list: () => panel.render({}, props).args[1].at(-1).args[0],
@@ -186,7 +195,7 @@ test("1,000 prompts share 24 ticks, hover only previews, animation settles and k
 test("panel and rail show one strong prompt line and two compact reply lines as one jump target", async () => {
   const reply = "## Done\n\n- Run    `bun`\n- [Details](https://example.com)"
   const w = windowFixture(reply)
-  w.panel.onFocus(w.props)
+  w.focus()
   await Promise.all(w.jobs)
   w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
   const panel = w.list().renderRow(999).args[1][0]
@@ -251,8 +260,8 @@ test("switching servers with an identical session ID invalidates outstanding rea
       release = done
     })
   }
-  w.panel.onFocus(w.props)
-  w.panel.onFocus(w.props)
+  w.focus()
+  w.focus()
   expect(w.calls).toHaveLength(1)
   w.rail().args[1][0].args[0].onPointerMove({ ny: 0.6 })
   w.session.serverId = "remote"
@@ -273,7 +282,7 @@ test("switching servers with an identical session ID invalidates outstanding rea
 test("stream refresh coalesces ticks and immediately refreshes on completion", async () => {
   const w = windowFixture()
   w.session.busy = true
-  w.panel.onFocus(w.props)
+  w.focus()
   await Promise.all(w.jobs)
   for (let i = 0; i < 100; i++) w.services.Timeline.Changed.Fire()
   expect([...w.timers.values()]).toEqual([1])
@@ -307,7 +316,7 @@ test("a failed history request keeps the timeline visible and retry restores ori
   w.services.Server.RequestAsync = async () => {
     throw Error("offline")
   }
-  w.panel.onFocus(w.props)
+  w.focus()
   await Promise.all(w.jobs)
   expect(w.list().count).toBe(1000)
   const header = w.panel.render({}, w.props).args[1][0]
@@ -323,21 +332,21 @@ test("idle status triggers a final read while a closed panel defers reads until 
   const w = windowFixture()
   w.session.busy = true
   w.services.Sessions.RoutedChanged.Fire()
-  w.panel.onFocus(w.props)
+  w.focus()
   await Promise.all(w.jobs)
   w.session.busy = false
   w.services.Sessions.Changed.Fire(w.session)
   w.flush()
   await Promise.all(w.jobs)
   expect(w.calls).toHaveLength(4)
-  w.panel.onClose(w.props)
+  w.close()
   w.changeCount(1001)
   w.services.Timeline.Changed.Fire()
   w.flush()
   await Promise.all(w.jobs)
   expect(w.calls).toHaveLength(4)
   expect(w.list().count).toBe(1001)
-  w.panel.onFocus(w.props)
+  w.focus()
   await Promise.all(w.jobs)
   expect(w.calls).toHaveLength(6)
 })
@@ -399,17 +408,17 @@ test("shared side panel visibility overrides stale per-session flags for both ov
   const w = windowFixture()
   const layout = w.services.Layout
   const tabs = ["history-navigator:history", "context:main", "review:changes", "file:a.ts", "browser:1"]
-  layout.StoredPanels = (id) => id === w.props.sessionId ? tabs : []
+  layout.StoredPanels = (id) => (id === w.props.sessionId ? tabs : [])
   layout.SideWidth = () => 340
   w.rail().args[1][0].args[0].onPointerMove({ ny: 0.5 })
   for (const active of tabs) {
     layout.RegionOpen = () => false
-    layout.PanelState = (key, id) => key === active && id === w.props.sessionId ? "visible" : "listed"
+    layout.PanelState = (key, id) => (key === active && id === w.props.sessionId ? "visible" : "listed")
     expect(w.rail().args[0].pin.right).toBe(364)
     expect(w.preview().args[0].pin.right).toBe(404)
 
     layout.RegionOpen = () => true
-    layout.PanelState = (key) => key === active ? "selected" : "listed"
+    layout.PanelState = (key) => (key === active ? "selected" : "listed")
     expect(w.rail().args[0].pin.right).toBe(16)
     expect(w.preview().args[0].pin.right).toBe(56)
   }
@@ -483,4 +492,103 @@ test("narrow windows ignore the folded side region and mirrored layouts align bo
   w.services.Layout.Narrow = () => false
   expect(w.rail().args[0].pin.left).toBe(824)
   expect(w.preview().args[0].pin.left).toBe(864)
+})
+
+test("hidden or folded History stops background reads, keeps the rail current and catches up on focus", async () => {
+  const w = windowFixture()
+  w.focus()
+  await Promise.all(w.jobs)
+  const staleList = w.list()
+  let status = "visible"
+  w.services.Layout.PanelState = () => status
+  for (const hidden of ["listed", "selected", "listed"]) {
+    w.services.Timeline.Changed.Fire()
+    status = hidden
+    staleList.onVisibleRows({ first: 0 })
+    w.flush()
+    await Promise.all(w.jobs)
+    expect(w.calls).toHaveLength(2)
+  }
+  w.changeCount(1001)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  expect(w.list().count).toBe(1001)
+  expect(w.calls).toHaveLength(2)
+  status = "visible"
+  w.focus()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
+})
+
+test("switching tabs during the metadata request skips the page until hover", async () => {
+  const w = windowFixture("**hello**")
+  w.services.App.ReducedMotion = () => true
+  w.focus()
+  w.services.Layout.PanelState = () => "listed"
+  await Promise.all(w.jobs)
+  expect(w.calls).toEqual(["/api/session/s"])
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(3)
+  const preview = w.preview().args[1][0].args[1][2].args[0]
+  const panel = w.list().renderRow(999).args[1][0].args[1][2].args[0]
+  expect(preview).toEqual([{ text: "hello", weight: "medium" }])
+  expect(preview).toBe(panel)
+})
+
+test("a hidden panel cannot continue deferred pagination", async () => {
+  const w = windowFixture()
+  const request = w.services.Server.RequestAsync
+  w.services.Server.RequestAsync = async (...args) => {
+    const res = await request(...args)
+    if (args[1].includes("limit=")) Object.assign(res.json, { cursor: { next: "p2" } })
+    return res
+  }
+  w.focus()
+  await Promise.all(w.jobs)
+  expect(w.timers.size).toBe(1)
+  w.services.Layout.PanelState = () => "selected"
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(2)
+})
+
+test("narrow History follows active mobile renders even without a desktop tab", async () => {
+  const w = windowFixture()
+  w.services.Layout.Narrow = () => true
+  const props = { ...w.props, placement: "mobile" }
+  w.panel.render({}, props)
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(2)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  w.panel.render({}, { ...props, active: false })
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(2)
+  w.panel.render({}, props)
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
+})
+
+test("expanding a stale panel without focus schedules just one fresh read", async () => {
+  const w = windowFixture()
+  w.focus()
+  await Promise.all(w.jobs)
+  w.services.Layout.PanelState = () => "selected"
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  w.services.Layout.PanelState = () => "visible"
+  w.list()
+  w.list()
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
+  w.list()
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(4)
 })

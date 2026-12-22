@@ -272,3 +272,82 @@ test("continuous cosine falloff and clamped navigation across 1,000 prompts", ()
   expect(indexAt(1.1, 1000)).toBe(999)
   expect(indexAt(1, 0)).toBe(-1)
 })
+
+test("streaming reuses completed rows and replaces only the final step anchors", () => {
+  const cache = {}
+  const messages = Array.from({ length: 1000 }, (_, n) => [user("u" + n), reply("r" + n, n)]).flat()
+  const first = buildIndex([], messages.map(compact), true, true, undefined, undefined, cache)
+  messages.pop()
+  messages.push(reply("new", 2100))
+  const updated = buildIndex([], messages.map(compact), false, true, undefined, undefined, cache)
+  expect(updated.stable).toBe(999)
+  expect(updated.rows[998]).toBe(first.rows[998])
+  expect(updated.rows[999].context.delta).toBe(1102)
+  expect(first.rows[999].status).toBe("running")
+  expect(updated.positions.has("r999")).toBe(false)
+  expect(updated.positions.get("new")).toBe(999)
+})
+
+test("cached and fresh indexes agree across compaction, idle gaps, edits, pagination and reverts", () => {
+  const cache = {}
+  const observed = new Map<string, string>()
+  const messages: any[] = [
+    user("a"),
+    { ...reply("1", 300), tokens: undefined },
+    { id: "idle1", type: "idle" },
+    { id: "compact", type: "compaction", status: "completed" },
+    user("b"),
+    reply("2", 600),
+  ]
+  function check(atStart = false, busy = false, windowStart?: string) {
+    const raw = messages.map(compact)
+    const current = buildIndex([], raw, busy, atStart, windowStart, observed, cache)
+    const fresh = buildIndex([], raw, busy, atStart, windowStart, observed)
+    expect(current.rows).toEqual(fresh.rows)
+    expect(current.positions).toEqual(fresh.positions)
+    return current
+  }
+  check()
+  check(false, true)
+  messages.push({ id: "idle2", type: "idle" }, { id: "after", type: "compaction", status: "completed" })
+  check()
+  messages.push(user("c"), reply("3", 700))
+  check()
+  messages[1] = reply("1", 510)
+  check()
+  messages[1] = reply("1", 530, "edited")
+  check()
+  messages.unshift(user("old"), reply("old-reply", 1))
+  check(true)
+  messages.splice(5)
+  check(true)
+  messages.push(user("d"), ...Array.from({ length: 20 }, (_, n) => ({ ...reply("missing" + n, 0), tokens: undefined })))
+  check(true)
+  check(true, false, "old")
+  observed.set("d", "old")
+  messages.push(user("e"), reply("4", 120))
+  check(true)
+  messages.length = 0
+  check(true)
+})
+
+test("timeline-only rows are reused until a summary or its anchor changes", () => {
+  const cache = {}
+  const turns = [
+    { role: "user", messageId: "a", text: "first" },
+    { role: "assistant", messageId: "1", steps: 2, text: "one", completed: true },
+    { role: "user", messageId: "b", text: "next" },
+    { role: "assistant", messageId: "2", steps: 1, text: "two", completed: false },
+  ]
+  const update = () => buildIndex(turns, [], true, false, undefined, undefined, cache)
+  const first = update()
+  turns[3].text = "stream"
+  turns[3].messageId = "new"
+  const second = update()
+  expect(second.rows[0]).toBe(first.rows[0])
+  expect(second.rows[1].summary).toBe("stream")
+  expect(second.positions.has("2")).toBe(false)
+  expect(second.positions.get("new")).toBe(1)
+  turns.splice(0, 2)
+  expect(update().positions.get("new")).toBe(0)
+})

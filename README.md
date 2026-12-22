@@ -2,7 +2,7 @@
 
 Browse a conversation by prompt, preview the final reply, and see how each turn changed the context window.
 
-History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) (Psychoscript contract 1.22). It runs inside the official desktop app. OpenCode Front's Electron/browser plugin manager and the OpenCode TUI use different plugin formats.
+History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6 and 2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) (Psychoscript contract 1.22). It runs inside the official desktop app. OpenCode Front's Electron/browser plugin manager and the OpenCode TUI use different plugin formats.
 
 ## Install
 
@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.0.7.zip -d dist/local
+unzip -o dist/history-navigator-1.0.8.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -65,17 +65,17 @@ Each sent user message starts a row. A new prompt, shell command or idle boundar
 
 Hover over the context change to inspect the exact token counts. Each reading adds input, output, reasoning, cache reads and cache writes. The signed change compares consecutive end-of-turn readings, including across model and provider changes. The first reading establishes a baseline. Compare exact counts before rounding the displayed values.
 
-The latest turn uses the desktop's current message window. While the session stays open, the plugin remembers the window boundary for each observed turn. For earlier history with no recorded boundary, it uses the 20 messages Desktop 2.6.6 would initially load at that point. If a turn reports no tokens, the header can reuse an earlier reading in that window. History marks this as **carried over**. An empty window of measurements reads zero. An explicit zero is also valid.
+The latest turn uses the desktop's current message window. While the session stays open, the plugin remembers the window boundary for each observed turn. For earlier history with no recorded boundary, it uses the 20 messages Desktop would initially load at that point. If a turn reports no tokens, the header can reuse an earlier reading in that window. History marks this as **carried over**. An empty window of measurements reads zero. An explicit zero is also valid.
 
 A completed compaction clears earlier readings until a new measurement arrives. A dash means the turn is still running or a comparison lacks a reading. The first reading after a missing baseline is available in the tooltip, and the next turn resumes normal comparisons.
 
 ## Loading and limits
 
-With **Keep side panel open across sessions** enabled, the rail follows the visible tab, including third-party plugin tabs. Desktop 2.6.6 exposes tab visibility without the dock location. History Navigator ignores the built-in terminal and treats other tabs as side tabs. A third-party bottom dock can therefore move the rail when the side panel is closed. An empty side region falls back to the session's saved state.
+With **Keep side panel open across sessions** enabled, the rail follows the visible tab, including third-party plugin tabs. Desktop exposes tab visibility without the dock location. History Navigator ignores the built-in terminal and treats other tabs as side tabs. A third-party bottom dock can therefore move the rail when the side panel is closed. An empty side region falls back to the session's saved state.
 
 The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
 
-The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
+The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Switching away from History or collapsing the panel pauses background reads. The rail keeps tracking the timeline. Returning to History or hovering over the rail refreshes stale details. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
 
 Offline fixtures and failed reads can show a labelled **Summary** from the host. This may combine several steps. Only original messages supply exact last replies and context changes. Use **Retry loading history** to retry failed requests.
 

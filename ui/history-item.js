@@ -1,5 +1,5 @@
 const ui = require("@opencode/ui")
-const { replySummary, singleLine } = require("./summary")
+const { singleLine } = require("./summary")
 const { contextLabel } = require("./context-tooltip")
 
 function historyItem(env, row, index, preview) {
@@ -10,7 +10,7 @@ function historyItem(env, row, index, preview) {
   const today = created && I18n.Date(created, "monthDayYear") === I18n.Date(System.Now(), "monthDayYear")
   const time = created ? I18n.Date(created, today ? "time" : "monthDayTime") : "—"
   const fallback = row.partial && (state.error || !env.Server.IsLive()) && row.summary
-  const reply = replySummary(row.assistant?.text || fallback || "")
+  const reply = state.summary(row.id, row.assistant?.text || fallback || "")
   const status =
     row.partial && !row.assistant
       ? I18n.T(state.error || !env.Server.IsLive() ? "history.unavailable" : "history.loading")

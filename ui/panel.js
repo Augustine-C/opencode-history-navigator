@@ -8,6 +8,7 @@ function panel(env, props) {
   const rows = state.rows
   const active = state.positions.get(state.activeId)
   const live = env.Server.IsLive()
+  if (live && props.active) state.panelRendered(props.placement)
   const more = live && !state.start && !state.loading && !state.error
   const header = ui.row({ w: "full", px: 12, py: 6, align: "center", wrap: true }, [
     ui.text(I18n.T("history.count", { count: rows.length }), { size: 12, weight: "medium" }),
@@ -48,7 +49,6 @@ function panel(env, props) {
         },
         onVisibleRows: (event) => {
           if (!props.active || state.rows !== rows) return
-          state.panel = true
           const first = event.first ?? 0
           state.demand(rows[first < 3 ? 0 : first]?.id)
         },

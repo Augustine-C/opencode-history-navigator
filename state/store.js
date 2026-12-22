@@ -1,5 +1,6 @@
 const { buildIndex, sameRow } = require("../data/history")
 const { createReader } = require("../data/messages")
+const { createSummaryCache } = require("../ui/summary")
 
 function createStore(env) {
   const { ctx, Sessions, Timeline, Server, System } = env
@@ -19,15 +20,16 @@ function createStore(env) {
     loading: false,
     error: false,
     start: false,
-    panel: false,
   }
 
   // Scope async work to the reader itself. A stale request can finish after a tab/server
   // switch but can never publish its result into a different reader.
+  let cache
   let reader
   let timer
   let dirty = false
   let wanted
+  let mobile = false
   let retryOlder = false
   let lastUpdate = -Infinity
   let lastRead = -Infinity
@@ -54,7 +56,7 @@ function createStore(env) {
     lastUpdate = System.Now()
     const turns = Timeline.Turns(session.id)
     windowStart = session.windowStart
-    const index = buildIndex(turns, reader.visible(), session.busy, reader.start, windowStart, observed)
+    const index = buildIndex(turns, reader.visible(), session.busy, reader.start, windowStart, observed, cache)
     // Keep the actual header window of a finished turn when a new prompt arrives.
     // Replaying it with a fresh 20-message window could change the next delta.
     const latest = index.rows[index.rows.length - 1]
@@ -62,12 +64,14 @@ function createStore(env) {
     const old = state.rows
     const versions = state.versions
     let structure = old.length !== index.rows.length
-    state.versions = index.rows.map((row, i) => {
+    for (let i = index.stable; i < index.rows.length; i++) {
+      const row = index.rows[i]
       if (old[i]?.id !== row.id) structure = true
-      if (sameRow(old[i], row)) return versions[i]
-      return (versions[i] || 0) + 1
-    })
+      if (!sameRow(old[i], row)) versions[i] = (versions[i] || 0) + 1
+    }
+    versions.length = index.rows.length
     if (structure) state.revision++
+    mobile = false
     state.rows = index.rows
     state.positions = index.positions
     state.start = reader.start
@@ -77,10 +81,34 @@ function createStore(env) {
     changed.Fire()
   }
 
+  // Switching tabs or folding the pane does not close History. Check again
+  // when delayed work runs, even if the last focus event was ours.
+  function panelVisible() {
+    if (env.Layout.Narrow()) return mobile
+    return state.route && env.Layout.PanelState("history", state.route.id) === "visible"
+  }
+
+  // PanelState describes the desktop tab even when More → History is on
+  // screen. Only an active mobile render can request details for this snapshot.
+  function panelRendered(placement) {
+    mobile = placement === "mobile"
+    // Expanding a folded pane may restore the tab without another focus event.
+    if (state.error || state.loading || !panelVisible()) return
+    if (lastRead !== -Infinity && !needsOlder()) return
+    const rows = state.rows
+    task.defer(() => {
+      if (rows === state.rows) demand(wanted || state.activeId)
+    })
+  }
+
+  function wantsDetails() {
+    return !!state.previewId || panelVisible()
+  }
+
   // Only fetch older pages while a visible row or the hover target needs them.
   function needsOlder() {
     if (reader.start) return false
-    const id = state.previewId || (state.panel && wanted)
+    const id = state.previewId || (panelVisible() ? wanted : undefined)
     if (!id) return false
     const row = state.rows[state.positions.get(id)]
     return row && (row.partial || row.needsPrevious || row.needsBaseline)
@@ -94,14 +122,19 @@ function createStore(env) {
     if (state.error) state.revision++
     state.error = false
     if (!older) {
+      timer?.cancel()
+      timer = undefined
       dirty = false
       lastRead = System.Now()
     }
     changed.Fire()
     task.spawn(async () => {
       try {
-        await owner.read(older)
-        if (reader === owner) publish()
+        const loaded = await owner.read(older, wantsDetails)
+        if (reader === owner) {
+          if (!loaded) lastRead = -Infinity
+          publish()
+        }
       } catch {
         if (reader === owner) {
           state.error = true
@@ -132,7 +165,8 @@ function createStore(env) {
     timer = task.delay(delay / 1000, () => {
       timer = undefined
       if (owner !== reader) return
-      if (Server.IsLive() && (state.panel || state.previewId)) load(false)
+      mobile = false
+      if (Server.IsLive() && wantsDetails()) load(false)
       else {
         // Keep rail positions up to date without reading raw steps in the background.
         lastRead = -Infinity
@@ -164,8 +198,9 @@ function createStore(env) {
   }
 
   function demand(id) {
-    if (state.panel && !state.previewId) wanted = id
-    if (!reader || state.error || state.loading) return
+    if (!reader || !wantsDetails()) return
+    if (!state.previewId) wanted = id
+    if (state.error || state.loading) return
     if (lastRead === -Infinity) load(false)
     else if (needsOlder()) load(true)
   }
@@ -176,8 +211,10 @@ function createStore(env) {
     dirty = false
     lastRead = -Infinity
     wanted = undefined
+    mobile = false
     busy = session?.busy
     observed.clear()
+    cache = {}
     reader?.dispose()
     reader = session ? createReader(Server, session) : undefined
     Object.assign(state, {
@@ -185,7 +222,7 @@ function createStore(env) {
       activeId: undefined,
       previewId: undefined,
       following: true,
-      panel: false,
+      summary: createSummaryCache(),
       rows: [],
       versions: [],
       positions: new Map(),
@@ -198,10 +235,7 @@ function createStore(env) {
     if (!session) return changed.Fire()
     publish()
     // A restored, already visible panel may not receive another focus event.
-    if (env.Layout.PanelState("history", session.id) === "visible") {
-      state.panel = true
-      demand(state.activeId)
-    }
+    if (panelVisible()) demand(state.activeId)
   }
 
   return Object.assign(state, {
@@ -210,6 +244,7 @@ function createStore(env) {
     routeTo: route,
     refresh,
     sessionChanged,
+    panelRendered,
     demand,
     load,
     retry: () => load(retryOlder),

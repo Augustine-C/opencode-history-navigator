@@ -56,4 +56,19 @@ function replySummary(source) {
   return items
 }
 
-module.exports = { replySummary, singleLine }
+// Share parsed spans between the list and the rail. Keep only the latest
+// excerpt per prompt, with a bounded working set for long conversations.
+function createSummaryCache(limit = 128) {
+  const entries = new Map()
+  return (id, source) => {
+    if (!source) return []
+    const hit = entries.get(id)
+    if (hit?.source === source) return hit.items
+    if (!hit && entries.size >= limit) entries.delete(entries.keys().next().value)
+    const items = replySummary(source)
+    entries.set(id, { source, items })
+    return items
+  }
+}
+
+module.exports = { replySummary, singleLine, createSummaryCache }
