@@ -6,6 +6,7 @@ function panel(env, props) {
   state.changed.Version()
   if (state.route?.id !== props.sessionId) return null
   const rows = state.rows
+  const position = state.position
   const active = state.positions.get(state.activeId)
   const live = env.Server.IsLive()
   if (live && props.active) state.panelRendered(props.placement)
@@ -35,7 +36,7 @@ function panel(env, props) {
     !rows.length && !state.loading && ui.text(I18n.T("history.empty"), { color: "text-muted", pad: 12 }),
     rows.length > 0 &&
       ui.virtualList({
-        key: "history-" + props.sessionId,
+        key: "history-" + state.route.serverId + "-" + props.sessionId,
         w: "full",
         grow: 1,
         count: rows.length,
@@ -43,12 +44,13 @@ function panel(env, props) {
         version: state.revision,
         rowVersions: state.versions.map((v, i) => v * 2 + (i === active ? 1 : 0)),
         rowKey: (index) => rows[index].id,
-        scrollToIndex: state.following ? active : undefined,
-        onScroll: () => {
-          state.following = false
+        scrollToIndex: position.index(state.positions, active),
+        onScroll: (event) => {
+          if (props.active && state.rows === rows) position.scrolled(event)
         },
         onVisibleRows: (event) => {
           if (!props.active || state.rows !== rows) return
+          position.visible(rows, event)
           const first = event.first ?? 0
           state.demand(rows[first < 3 ? 0 : first]?.id)
         },

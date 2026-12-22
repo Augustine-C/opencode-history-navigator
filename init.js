@@ -12,6 +12,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ctx,
     App: ctx.GetService("App"),
     System: ctx.GetService("System"),
+    Store: ctx.GetService("Store"),
     Server: ctx.GetService("Server"),
     Sessions: ctx.GetService("Sessions"),
     Timeline: ctx.GetService("Timeline"),
@@ -39,8 +40,8 @@ module.exports = plugin.defineWindow((ctx) => {
     render: (_, props) => panel(runtime, props),
     onFocus: (props) => {
       if (props.sessionId !== state.route?.id) return
-      state.following = true
-      state.demand(state.activeId)
+      state.position.reopen()
+      state.demand(state.position.target() || state.activeId)
       state.changed.Fire()
     },
   })

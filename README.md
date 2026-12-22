@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.0.8.zip -d dist/local
+unzip -o dist/history-navigator-1.0.9.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -55,9 +55,15 @@ opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 History rows and rail cards show the prompt as a single bold line above a quieter, two-line reply excerpt. The preview folds whitespace and Markdown blocks into one paragraph, keeps inline emphasis and code, and shows link labels. Click anywhere on the card to jump to the full conversation.
 
 - Open a conversation and choose **Open conversation history** from the command palette, or pick **History** in the side panel's **+** menu. Narrow windows offer **History** under **More**.
-- Click a row to reveal its prompt. Scrolling the list by hand pauses automatic following. Click a row or reopen the panel to resume.
+- Click a row to reveal its prompt. Scrolling the list by hand pauses automatic following. Click a row or jump from the rail to resume.
 - Use the header clock or **Toggle history rail** to hide or show the rail. With at least two prompts indexed, the rail sits along the trailing edge of the conversation. Opening or resizing History, Context or Review moves both the rail and the preview with the divider. In narrow windows the rail stays on the window edge, including when switching to Changes. Hover for a preview. Click the rail or card to jump. There is no drag navigation.
 - Focus the rail and use **↑ / ↓** to move one prompt, **Page Up / Page Down** to move ten, **Home / End** to reach the first or last indexed prompt, or **Escape** to dismiss a preview. Reduced motion makes width changes immediate.
+
+## Saved preferences
+
+Desktop remembers the rail toggle across conversations and restarts. After you scroll History by hand, reopening the panel restores the messages you were reading. The virtual list restores by message ID, so the pixel offset may change when rows wrap or the window is resized. If needed, History reads older pages while the panel is visible. When the saved prompt no longer exists, History follows the active prompt.
+
+OpenCode keeps the position and context window records separately for each server, folder and session. Each setting retains the 50 most recently used sessions. The plugin saves only the rail toggle and message IDs in Desktop's local plugin store. Message text, Markdown previews and token counts stay in memory.
 
 ## Read the numbers
 
@@ -65,7 +71,7 @@ Each sent user message starts a row. A new prompt, shell command or idle boundar
 
 Hover over the context change to inspect the exact token counts. Each reading adds input, output, reasoning, cache reads and cache writes. The signed change compares consecutive end-of-turn readings, including across model and provider changes. The first reading establishes a baseline. Compare exact counts before rounding the displayed values.
 
-The latest turn uses the desktop's current message window. While the session stays open, the plugin remembers the window boundary for each observed turn. For earlier history with no recorded boundary, it uses the 20 messages Desktop would initially load at that point. If a turn reports no tokens, the header can reuse an earlier reading in that window. History marks this as **carried over**. An empty window of measurements reads zero. An explicit zero is also valid.
+The latest turn uses the desktop's current message window. For completed turns, the plugin saves the observed window boundary so it can replay the same reading after a restart. The live header takes precedence for the current turn. For earlier history with no recorded boundary, it uses the 20 messages Desktop would initially load at that point. If a turn reports no tokens, the header can reuse an earlier reading in that window. History marks this as **carried over**. An empty window of measurements reads zero. An explicit zero is also valid.
 
 A completed compaction clears earlier readings until a new measurement arrives. A dash means the turn is still running or a comparison lacks a reading. The first reading after a missing baseline is available in the tooltip, and the next turn resumes normal comparisons.
 

@@ -66,8 +66,8 @@ function createNavigation(env, state, animation) {
   function jump(id) {
     if (!state.positions.has(id) || !state.current(env.Sessions.Routed())) return
     close()
-    state.following = true
     if (env.Timeline.ScrollToMessage(state.route.id, id, { highlight: true })) {
+      state.position.follow()
       state.activate(id)
       state.changed.Fire()
     }
@@ -88,10 +88,18 @@ function createNavigation(env, state, animation) {
     if (index !== undefined) jump(state.rows[Math.max(0, Math.min(index, last))]?.id)
   }
 
-  function toggle() {
-    state.railVisible = !state.railVisible
+  function setVisible(visible) {
+    if (state.railVisible === visible) return
+    state.railVisible = visible
     close()
     state.changed.Fire()
+  }
+
+  state.rail.Changed.Connect(setVisible)
+
+  function toggle() {
+    setVisible(!state.railVisible)
+    state.rail.Set(state.railVisible)
   }
 
   return { keep, leave, hover, press, release, jump, key, close, toggle }

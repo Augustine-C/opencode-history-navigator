@@ -90,7 +90,7 @@ function summarize(messages, busy, atStart, windowStart, observed, rows, needsBa
     const row = rows[i]
     if (row.status === "running") continue
     const latest = i === rows.length - 1
-    const usage = metrics.reading(messages, row, atStart, latest ? windowStart : observed?.get(row.id))
+    const usage = metrics.reading(messages, row, atStart, (latest && windowStart) || observed?.get(row.id))
     row.context = metrics.compare(usage, previous, atStart && i === 0)
     previous = row.context
     if (row.needsPrevious && rows[i + 1]) rows[i + 1].needsBaseline = true

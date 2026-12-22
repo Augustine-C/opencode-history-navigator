@@ -1,10 +1,12 @@
 const { buildIndex, sameRow } = require("../data/history")
+const { createPreferences } = require("./preferences")
 const { createReader } = require("../data/messages")
 const { createSummaryCache } = require("../ui/summary")
 
 function createStore(env) {
   const { ctx, Sessions, Timeline, Server, System } = env
   const changed = ctx.CreateSignal()
+  const preferences = createPreferences(env.Store)
   const state = {
     changed,
     previewChanged: ctx.CreateSignal(),
@@ -15,8 +17,8 @@ function createStore(env) {
     revision: 0,
     activeId: undefined,
     previewId: undefined,
-    following: true,
-    railVisible: true,
+    rail: preferences.rail,
+    railVisible: preferences.rail.Get() !== false,
     loading: false,
     error: false,
     start: false,
@@ -36,7 +38,7 @@ function createStore(env) {
   let anchor
   let busy
   let windowStart
-  const observed = new Map()
+  let history
 
   function current(route) {
     return state.route && route && state.route.id === route.id && state.route.serverId === route.serverId
@@ -56,11 +58,13 @@ function createStore(env) {
     lastUpdate = System.Now()
     const turns = Timeline.Turns(session.id)
     windowStart = session.windowStart
-    const index = buildIndex(turns, reader.visible(), session.busy, reader.start, windowStart, observed, cache)
+    const index = buildIndex(turns, reader.visible(), session.busy, reader.start, windowStart, history.observed, cache)
     // Keep the actual header window of a finished turn when a new prompt arrives.
     // Replaying it with a fresh 20-message window could change the next delta.
     const latest = index.rows[index.rows.length - 1]
-    if (!session.busy && windowStart && latest && !latest.partial) observed.set(latest.id, windowStart)
+    if (!session.busy && latest && latest.status !== "running" && latest.status !== "pending") {
+      history.observe(latest.id, windowStart)
+    }
     const old = state.rows
     const versions = state.versions
     let structure = old.length !== index.rows.length
@@ -75,6 +79,8 @@ function createStore(env) {
     state.rows = index.rows
     state.positions = index.positions
     state.start = reader.start
+    const target = state.position.target()
+    if (target && state.start && !state.positions.has(target)) state.position.follow()
     const active = state.positions.get(anchor) ?? state.positions.get(state.activeId)
     state.activeId = state.rows[active ?? state.rows.length - 1]?.id
     if (!state.positions.has(state.previewId)) state.previewId = undefined
@@ -97,7 +103,7 @@ function createStore(env) {
     if (lastRead !== -Infinity && !needsOlder()) return
     const rows = state.rows
     task.defer(() => {
-      if (rows === state.rows) demand(wanted || state.activeId)
+      if (rows === state.rows) demand(state.position.target() || wanted || state.activeId)
     })
   }
 
@@ -108,9 +114,14 @@ function createStore(env) {
   // Only fetch older pages while a visible row or the hover target needs them.
   function needsOlder() {
     if (reader.start) return false
-    const id = state.previewId || (panelVisible() ? wanted : undefined)
-    if (!id) return false
-    const row = state.rows[state.positions.get(id)]
+    const panel = panelVisible()
+    const target = panel && state.position.target()
+    if (target && !state.positions.has(target)) return true
+    return incomplete(state.previewId) || (panel && (incomplete(target) || incomplete(wanted)))
+  }
+
+  function incomplete(id) {
+    const row = id && state.rows[state.positions.get(id)]
     return row && (row.partial || row.needsPrevious || row.needsBaseline)
   }
 
@@ -213,7 +224,7 @@ function createStore(env) {
     wanted = undefined
     mobile = false
     busy = session?.busy
-    observed.clear()
+    history = session ? preferences.open(session.id) : undefined
     cache = {}
     reader?.dispose()
     reader = session ? createReader(Server, session) : undefined
@@ -221,7 +232,7 @@ function createStore(env) {
       route: session && { id: session.id, serverId: session.serverId },
       activeId: undefined,
       previewId: undefined,
-      following: true,
+      position: history?.position,
       summary: createSummaryCache(),
       rows: [],
       versions: [],
@@ -235,7 +246,7 @@ function createStore(env) {
     if (!session) return changed.Fire()
     publish()
     // A restored, already visible panel may not receive another focus event.
-    if (panelVisible()) demand(state.activeId)
+    if (panelVisible()) demand(state.position.target() || state.activeId)
   }
 
   return Object.assign(state, {

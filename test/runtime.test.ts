@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 
 // Run the distributed CommonJS entry against an isolated host. The real desktop supplies
 // the two @opencode libraries and the task clock, none of which are Node modules.
-function windowFixture(reply?: string) {
+function windowFixture(reply?: string, saved = new Map<string, any>()) {
   const jobs = new Set<Promise<unknown>>()
   const timers = new Map<Function, number>()
   const frames: ((elapsed: number) => void)[] = []
@@ -60,7 +60,28 @@ function windowFixture(reply?: string) {
       cursor: {},
     },
   })
+  const railChanged = signal()
+  const scope = (name: string, id: string) => [name, session.serverId, id].join("/")
   const services = {
+    Store: {
+      Value(name: string, fallback: any) {
+        const Changed = railChanged
+        return {
+          Get: () => saved.get(name) ?? fallback,
+          Set(value: any) {
+            saved.set(name, value)
+            Changed.Fire(value)
+          },
+          Changed,
+        }
+      },
+      SessionValue(name: string, fallback: any) {
+        return {
+          Get: (id: string) => saved.get(scope(name, id)) ?? fallback,
+          Set: (id: string, value: any) => saved.set(scope(name, id), structuredClone(value)),
+        }
+      },
+    },
     System: { Now: () => 1000 },
     App: { ReducedMotion: () => false, VisibilityChanged: signal() },
     Sessions: { Routed: () => session, RoutedChanged: signal(), Changed: signal() },
@@ -133,6 +154,7 @@ function windowFixture(reply?: string) {
   const panel = panels.get("history")
   return {
     services,
+    saved,
     session,
     data,
     calls,
@@ -241,7 +263,9 @@ test("panel virtualizes rows, follows the anchor and suspends following when man
   expect(list.count).toBe(1000)
   expect(list.scrollToIndex).toBe(3)
   expect(list.rowKey(11)).toBe("u11")
-  list.onScroll()
+  list.onScroll({ y: 0, maxY: 80000 })
+  list.onVisibleRows({ first: 10, last: 15 })
+  list.onScroll({ y: 960, maxY: 80000 })
   w.services.Timeline.ActiveMessageChanged.Fire("u12")
   expect(w.list().scrollToIndex).toBeUndefined()
   list.renderRow(43).args[1][0].args[0].onPress()
@@ -591,4 +615,130 @@ test("expanding a stale panel without focus schedules just one fresh read", asyn
   w.flush()
   await Promise.all(w.jobs)
   expect(w.calls).toHaveLength(4)
+})
+
+test("the global rail preference survives restart, session switches and external changes", () => {
+  const first = windowFixture()
+  first.commands.get("toggle").run()
+  const second = windowFixture(undefined, first.saved)
+  expect(second.rail()).toBeNull()
+  second.session.id = second.props.sessionId = "another"
+  second.services.Sessions.RoutedChanged.Fire()
+  expect(second.rail()).toBeNull()
+  second.commands.get("toggle").run()
+  expect(second.rail()).toBeTruthy()
+  expect(windowFixture(undefined, first.saved).rail()).toBeTruthy()
+  second.services.Store.Value("railVisible", true).Set(false)
+  expect(second.rail()).toBeNull()
+  expect(second.calls).toEqual([])
+})
+
+test("manual reading positions survive restart, stay scoped, and clear on a jump", () => {
+  const a = windowFixture()
+  const list = a.list()
+  list.onScroll({ y: 0, maxY: 3000 })
+  list.onVisibleRows({ first: 30, last: 36 })
+  list.onScroll({ y: 2100, maxY: 3000 })
+  expect(a.saved.get("historyPosition/local/s")).toEqual({ first: "u30", last: "u35" })
+  const b = windowFixture(undefined, a.saved)
+  expect(b.list().scrollToIndex).toBe(35)
+  expect(b.calls).toEqual([])
+  b.session.serverId = "other"
+  b.services.Sessions.RoutedChanged.Fire()
+  expect(b.list().scrollToIndex).toBe(3)
+  b.session.serverId = "local"
+  b.session.id = b.props.sessionId = "t"
+  b.services.Sessions.RoutedChanged.Fire()
+  expect(b.list().scrollToIndex).toBe(3)
+  b.session.id = b.props.sessionId = "s"
+  b.services.Sessions.RoutedChanged.Fire()
+  expect(b.list().scrollToIndex).toBe(35)
+  b.list().renderRow(41).args[1][0].args[0].onPress()
+  expect(b.list().scrollToIndex).toBe(41)
+  expect(windowFixture(undefined, b.saved).list().scrollToIndex).toBe(3)
+})
+
+test("restoring an unloaded position reads older pages only when History is visible", async () => {
+  const saved = new Map([["historyPosition/local/s", { first: "earlier", last: "u0" }]])
+  const w = windowFixture(undefined, saved)
+  const request = w.services.Server.RequestAsync
+  w.services.Server.RequestAsync = async (...args) => {
+    const res = await request(...args)
+    if (args[1].includes("limit=")) {
+      const older = args[1].includes("cursor=")
+      Object.assign(res.json, {
+        data: [{ type: "user", id: older ? "earlier" : "u0", time: { created: 1 }, text: "prompt" }],
+        cursor: older ? {} : { next: "page" },
+      })
+    }
+    return res
+  }
+  expect(w.list().scrollToIndex).toBeUndefined()
+  expect(w.calls).toEqual([])
+  w.focus()
+  await Promise.all(w.jobs)
+  const first = w.list()
+  first.onScroll({ y: 0, maxY: 80 })
+  first.onVisibleRows({ first: 5, last: 10 })
+  first.onScroll({ y: 200, maxY: 280 })
+  expect(saved.get("historyPosition/local/s")?.first).toBe("earlier")
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(3)
+  expect(w.list().rowKey(0)).toBe("earlier")
+  expect(w.list().scrollToIndex).toBe(0)
+  first.onScroll({ y: 10, maxY: 280 })
+  expect(saved.get("historyPosition/local/s")?.first).toBe("earlier")
+})
+
+test("a removed history anchor falls back to the active prompt after the final page", async () => {
+  const w = windowFixture(undefined, new Map([["historyPosition/local/s", { first: "gone", last: "gone" }]]))
+  w.focus()
+  await Promise.all(w.jobs)
+  expect(w.list().scrollToIndex).toBe(3)
+  expect(w.saved.get("historyPosition/local/s")).toEqual({})
+})
+
+test("a completed turn's wider context window survives a restart without persisting any text", async () => {
+  const w = windowFixture()
+  Object.assign(w.session, { windowStart: "u0", busy: true })
+  w.services.Timeline.Turns = () => [
+    { role: "user", messageId: "u1", text: "private prompt", timestamp: 1 },
+    { role: "assistant", messageId: "a1", text: "private response", timestamp: 2, completed: true, steps: 1 },
+  ]
+  w.services.Sessions.RoutedChanged.Fire()
+  expect(w.saved.size).toBe(0)
+  w.session.busy = false
+  w.services.Sessions.Changed.Fire(w.session)
+  w.flush()
+  expect(w.calls).toEqual([])
+  expect(w.saved.get("contextWindows/local/s")).toEqual([["u1", "u0"]])
+  const restored = windowFixture(undefined, w.saved)
+  restored.changeCount(3)
+  restored.services.Sessions.RoutedChanged.Fire()
+  const user = (id: string) => ({ id, type: "user", text: "prompt", time: { created: 10 } })
+  const assistant = (id: string, input?: number) => ({
+    id,
+    type: "assistant",
+    time: { completed: 15 },
+    content: [],
+    tokens: input === undefined ? undefined : { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  })
+  const raw = [
+    user("u0"),
+    assistant("a0", 940),
+    user("u1"),
+    ...Array.from({ length: 20 }, (_, n) => assistant("m" + n)),
+    user("u2"),
+    assistant("a2", 980),
+  ]
+  restored.services.Server.RequestAsync = async (_, url) => ({
+    ok: true,
+    json: { data: url.includes("?") ? raw.slice().reverse() : {}, cursor: {} },
+  })
+  restored.focus()
+  await Promise.all(restored.jobs)
+  const label = restored.list().renderRow(2).args[1][0].args[1][3].args[1].at(-1)
+  expect(label.args[1][0].args[0]).toBe("+40")
+  expect(JSON.stringify(Array.from(w.saved))).not.toContain("private")
 })
