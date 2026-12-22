@@ -1,6 +1,6 @@
 {
   "name": "opencode-history-navigator",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "private": true,
   "exports": {
     "./gui-experimental": "./plugin.toml"
@@ -13,7 +13,7 @@
     "state",
     "ui"
   ],
-  "description": "Conversation navigation and context usage for OpenCode Desktop",
+  "description": "Conversation navigation, context usage and project directories for OpenCode Desktop",
   "license": "MIT",
   "scripts": {
     "test": "bun test ./test",

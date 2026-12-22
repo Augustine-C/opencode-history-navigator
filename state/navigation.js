@@ -95,11 +95,11 @@ function createNavigation(env, state, animation) {
     state.changed.Fire()
   }
 
-  state.rail.Changed.Connect(setVisible)
+  state.preferences.rail.Changed.Connect(setVisible)
 
   function toggle() {
     setVisible(!state.railVisible)
-    state.rail.Set(state.railVisible)
+    state.preferences.rail.Set(state.railVisible)
   }
 
   return { keep, leave, hover, press, release, jump, key, close, toggle }

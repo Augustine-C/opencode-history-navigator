@@ -17,7 +17,7 @@ function createStore(env) {
     revision: 0,
     activeId: undefined,
     previewId: undefined,
-    rail: preferences.rail,
+    preferences,
     railVisible: preferences.rail.Get() !== false,
     loading: false,
     error: false,
@@ -90,6 +90,7 @@ function createStore(env) {
   // Switching tabs or folding the pane does not close History. Check again
   // when delayed work runs, even if the last focus event was ours.
   function panelVisible() {
+    if (!preferences.panel.Get()) return false
     if (env.Layout.Narrow()) return mobile
     return state.route && env.Layout.PanelState("history", state.route.id) === "visible"
   }
@@ -126,7 +127,7 @@ function createStore(env) {
   }
 
   function load(older) {
-    if (!reader || state.loading || !Server.IsLive()) return
+    if (!reader || state.loading || !Server.IsLive() || !wantsDetails()) return
     const owner = reader
     retryOlder = older
     state.loading = true

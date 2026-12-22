@@ -1,0 +1,19 @@
+{
+  "settings.rail": "消息导航条",
+  "settings.rail.description": "在会话中显示消息导航条和悬停预览。",
+  "settings.panel": "历史面板",
+  "settings.panel.description": "在侧边面板和“更多”菜单中提供会话历史。",
+  "settings.projects": "项目目录预览",
+  "settings.projects.description": "在侧栏、主页和会话标题栏悬停查看项目目录。",
+  "peek.projects": "项目目录",
+  "peek.show": "展开项目目录",
+  "peek.hide": "收起项目目录",
+  "peek.chats.other": "{{count}} 个会话",
+  "peek.root": "项目主目录",
+  "peek.working": "工作目录",
+  "peek.copy": "点击复制路径",
+  "peek.copied": "已复制路径",
+  "peek.empty": "没有其他项目目录",
+  "peek.loading": "正在加载项目…",
+  "peek.failed": "项目加载失败"
+}

@@ -5,6 +5,8 @@ const { createAnimation } = require("./state/animation")
 const { rail } = require("./ui/rail")
 const { preview } = require("./ui/preview")
 const { panel } = require("./ui/panel")
+const { registerProjectPeek } = require("./ui/project-peek")
+const { registerSettings } = require("./ui/settings")
 const { header } = require("./ui/header")
 
 module.exports = plugin.defineWindow((ctx) => {
@@ -21,25 +23,38 @@ module.exports = plugin.defineWindow((ctx) => {
     Theme: ctx.GetService("Theme"),
   }
   const state = createStore(env)
+  const preferences = state.preferences
+  const panelEnabled = () => preferences.panel.Get()
+  registerSettings(env, preferences)
+  registerProjectPeek(env, preferences.projects)
   const animation = createAnimation(ctx, env.App)
   const nav = createNavigation(env, state, animation)
   const runtime = { ...env, state, animation, nav }
 
-  ctx.AddSlot({ id: "rail", at: "window.overlay", render: (_, props) => rail(runtime, props) })
-  ctx.AddSlot({ id: "preview", at: "window.overlay", render: (_, props) => preview(runtime, props) })
+  ctx.AddSlot({
+    id: "rail",
+    at: "window.overlay",
+    render: (_, props) => (env.App.Route().kind === "session" ? rail(runtime, props) : null),
+  })
+  ctx.AddSlot({
+    id: "preview",
+    at: "window.overlay",
+    render: (_, props) => (env.App.Route().kind === "session" ? preview(runtime, props) : null),
+  })
   ctx.AddSlot({ id: "toggle", at: "session.header", render: (_, props) => header(runtime, props) })
 
   const title = env.I18n.T("history.title")
   ctx.AddPanel({
     id: "history",
     title,
+    enabled: panelEnabled,
     width: 340,
     pane: "side",
     icon: "clock",
     mobile: { title, order: 45, kind: "menu", icon: "clock" },
-    render: (_, props) => panel(runtime, props),
+    render: (_, props) => (panelEnabled() ? panel(runtime, props) : null),
     onFocus: (props) => {
-      if (props.sessionId !== state.route?.id) return
+      if (!panelEnabled() || !state.route || props.sessionId !== state.route.id) return
       state.position.reopen()
       state.demand(state.position.target() || state.activeId)
       state.changed.Fire()
@@ -50,7 +65,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "open",
     title: env.I18n.T("history.open"),
-    enabled: () => !!env.Sessions.Routed(),
+    enabled: () => panelEnabled() && !!env.Sessions.Routed(),
     run: () => env.Layout.OpenPanel("history"),
   })
 
@@ -60,11 +75,28 @@ module.exports = plugin.defineWindow((ctx) => {
     state.routeTo(session)
   }
 
-  env.Sessions.RoutedChanged.Connect(() => reset(env.Sessions.Routed()))
+  let visible = true
+  function syncRoute(force = false) {
+    const session = visible && (preferences.rail.Get() || panelEnabled()) ? env.Sessions.Routed() : undefined
+    if (force || !state.current(session)) reset(session)
+  }
+
+  preferences.panel.Changed.Connect((enabled) => {
+    if (!enabled) env.Layout.ClosePanel("history")
+    syncRoute()
+  })
+  preferences.rail.Changed.Connect(() => syncRoute())
+  env.Sessions.RoutedChanged.Connect(() => syncRoute(true))
+  env.App.RouteChanged.Connect((route) => {
+    if (route.kind !== "session") nav.close()
+  })
   env.Sessions.Changed.Connect(state.sessionChanged)
   env.Timeline.Changed.Connect(state.refresh)
   env.Timeline.ActiveMessageChanged.Connect(state.activate)
-  env.App.VisibilityChanged.Connect((shown) => reset(shown ? env.Sessions.Routed() : undefined))
+  env.App.VisibilityChanged.Connect((shown) => {
+    visible = shown
+    syncRoute()
+  })
   ctx.Disposing.Connect(() => reset(undefined))
-  state.routeTo(env.Sessions.Routed())
+  syncRoute()
 })

@@ -2,6 +2,8 @@
 // only message IDs here. The reader remains the source of text and token data.
 function createPreferences(store) {
   const rail = store.Value("railVisible", true)
+  const panel = store.Value("panelEnabled", true)
+  const projects = store.Value("projectPeekEnabled", true)
   const scroll = store.SessionValue("historyPosition", {})
   const windows = store.SessionValue("contextWindows", [])
 
@@ -23,7 +25,7 @@ function createPreferences(store) {
       position: createPosition(scroll, id),
     }
   }
-  return { rail, open }
+  return { rail, panel, projects, open }
 }
 
 function validId(id) {

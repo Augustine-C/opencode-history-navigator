@@ -60,12 +60,16 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
       cursor: {},
     },
   })
-  const railChanged = signal()
+  const settings = new Map()
+  const resourceCalls: string[] = []
+  const clipboard: string[] = []
+  const changes = new Map()
   const scope = (name: string, id: string) => [name, session.serverId, id].join("/")
   const services = {
     Store: {
       Value(name: string, fallback: any) {
-        const Changed = railChanged
+        if (!changes.has(name)) changes.set(name, signal())
+        const Changed = changes.get(name)
         return {
           Get: () => saved.get(name) ?? fallback,
           Set(value: any) {
@@ -82,9 +86,15 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
         }
       },
     },
-    System: { Now: () => 1000 },
-    App: { ReducedMotion: () => false, VisibilityChanged: signal() },
-    Sessions: { Routed: () => session, RoutedChanged: signal(), Changed: signal() },
+    System: { Now: () => 1000, CopyText: (text: string) => clipboard.push(text) },
+    Toast: { Success() {} },
+    App: {
+      Route: () => ({ kind: "session" }),
+      RouteChanged: signal(),
+      ReducedMotion: () => false,
+      VisibilityChanged: signal(),
+    },
+    Sessions: { List: () => [], Routed: () => session, RoutedChanged: signal(), Changed: signal() },
     Timeline: {
       ActiveMessage: () => "u3",
       ActiveMessageChanged: signal(),
@@ -103,6 +113,16 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
     },
     Server: {
       IsLive: () => true,
+      OnEvent: () => signal(),
+      Connected: signal(),
+      Resource(path: string) {
+        resourceCalls.push(path)
+        const json =
+          path === "/api/project"
+            ? [{ id: "id", canonical: "/repo", vcs: "git", sandboxes: ["/feature"] }]
+            : { data: { branch: { current: "test" } } }
+        return { status: "ready", json }
+      },
       EncodeUri: encodeURIComponent,
       async RequestAsync(_: string, url: string) {
         calls.push(url)
@@ -114,6 +134,9 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
     Layout: {
       Focus() {},
       OpenPanel() {},
+      ClosePanel() {
+        visibleServer = undefined
+      },
       PanelState: (_panel: string, _session: string) => (visibleServer === session.serverId ? "visible" : "closed"),
       StoredPanels: (_session: string): string[] => [],
       Narrow: () => false,
@@ -125,6 +148,7 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
   const ctx = {
     GetService: (key: keyof typeof services) => services[key],
     CreateSignal: signal,
+    AddSetting: (spec: any) => settings.set(spec.id, spec),
     AddPanel: (spec: any) => panels.set(spec.id, spec),
     AddCommand: (spec: any) => commands.set(spec.id, spec),
     AddSlot: (spec: any) => slots.set(spec.id, spec),
@@ -155,6 +179,12 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
   return {
     services,
     saved,
+    settings,
+    resourceCalls,
+    clipboard,
+    set(id: string, checked: boolean) {
+      settings.get(id).render({}).args[0].onChange({ checked })
+    },
     session,
     data,
     calls,
@@ -741,4 +771,96 @@ test("a completed turn's wider context window survives a restart without persist
   const label = restored.list().renderRow(2).args[1][0].args[1][3].args[1].at(-1)
   expect(label.args[1][0].args[0]).toBe("+40")
   expect(JSON.stringify(Array.from(w.saved))).not.toContain("private")
+})
+
+test("all three native settings persist independently without resetting older preferences", () => {
+  const saved = new Map<string, any>([
+    ["railVisible", false],
+    ["historyPosition/local/s", { first: "u4", last: "u8" }],
+  ])
+  const w = windowFixture(undefined, saved)
+  expect(Array.from(w.settings.keys())).toEqual(["rail", "panel", "projects"])
+  expect(w.settings.get("rail").render({}).args[0].checked).toBe(false)
+  expect(w.panel.enabled()).toBe(true)
+  expect(w.list().scrollToIndex).toBe(8)
+  w.set("panel", false)
+  w.set("projects", false)
+  w.commands.get("toggle").run()
+  const b = windowFixture(undefined, saved)
+  expect(b.rail()).toBeTruthy()
+  expect(b.panel.enabled()).toBe(false)
+  expect(b.commands.get("open").enabled()).toBe(false)
+  expect(b.settings.get("projects").render({}).args[0].checked).toBe(false)
+  b.set("panel", true)
+  expect(b.list().scrollToIndex).toBe(8)
+  expect(b.commands.get("open").enabled()).toBe(true)
+  b.set("rail", false)
+  expect(b.rail()).toBeNull()
+  expect(b.panel.enabled()).toBe(true)
+})
+
+test("disabling History stops panel reads, including pending ones, while rail previews still work", async () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  w.focus()
+  w.set("panel", false)
+  await Promise.all(w.jobs)
+  w.focus()
+  expect(w.panel.render({}, w.props)).toBeNull()
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toEqual(["/api/session/s"])
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.calls).toHaveLength(3)
+  expect(w.preview()).toBeTruthy()
+  w.set("rail", false)
+  expect(w.preview()).toBeNull()
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  expect(w.calls).toHaveLength(3)
+  w.set("rail", true)
+  expect(w.rail()).toBeTruthy()
+})
+
+test("project hover, copy, cancellation and disabled surfaces are independent of history", () => {
+  const w = windowFixture()
+  const props = { active: true, directory: "/feature", server: "local" }
+  const render = (id: string) => w.slots.get(id).render({}, props)
+  const header = () => render("project-current")
+  expect(header()).toBeTruthy()
+  expect(w.resourceCalls).toEqual([])
+  header().args[0].onHover({ entered: true })
+  w.flush()
+  expect(JSON.stringify(header()).replaceAll("\u200b", "")).toContain("/repo")
+  expect(w.resourceCalls).toEqual(["/api/project", "/api/vcs?location%5Bdirectory%5D=%2Ffeature"])
+  header().args[0].onPress()
+  expect(w.clipboard).toEqual(["/feature"])
+  header().args[0].onHover({ entered: true })
+  w.set("projects", false)
+  w.flush()
+  w.resourceCalls.length = 0
+  for (const id of ["project-current", "project-folders", "project-list"]) expect(render(id)).toBeNull()
+  expect(w.resourceCalls).toEqual([])
+  expect(w.calls).toEqual([])
+  expect(w.rail()).toBeTruthy()
+  w.set("projects", true)
+  expect(header().args[1].at(-1).args[0].open).toBe(false)
+  expect(render("project-list")).toBeTruthy()
+})
+
+test("settings hide both window overlays and cancel delayed preview reads", () => {
+  const w = windowFixture()
+  w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
+  w.services.App.Route = () => ({ kind: "settings" })
+  w.services.App.RouteChanged.Fire({ kind: "settings" })
+  w.flush()
+  expect(w.rail()).toBeNull()
+  expect(w.preview()).toBeNull()
+  expect(w.calls).toEqual([])
+  w.services.App.Route = () => ({ kind: "session" })
+  expect(w.rail()).toBeTruthy()
+  expect(w.preview()).toBeNull()
 })

@@ -1,6 +1,6 @@
 # History Navigator
 
-Browse a conversation by prompt, preview the final reply, and see how each turn changed the context window.
+Browse a conversation by prompt, preview the final reply, and see how each turn changed the context window. Project Peek shows the full working directory and project root on hover.
 
 History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6 and 2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) (Psychoscript contract 1.22). It runs inside the official desktop app. OpenCode Front's Electron/browser plugin manager and the OpenCode TUI use different plugin formats.
 
@@ -46,9 +46,33 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.0.9.zip -d dist/local
+unzip -o dist/history-navigator-1.1.0.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
+
+## Configure the three modules
+
+Open **Settings → Extensions → Plugins** and scroll to **History Navigator**. The three switches are independent and on by default. Updating from 1.0.9 keeps your saved rail visibility, reading positions and context boundaries.
+
+| Switch | Effect |
+| --- | --- |
+| History Rail | Show message markers and hover previews. The header clock and **Toggle history rail** change the same setting. |
+| History Panel | Offer the History tab and **Open conversation history** command. Turning this off closes the active History panel. |
+| Project Peek | Show folder controls in the sidebar, Home and the session header. Turning this off stops project lookups. |
+
+If you installed the standalone Project Peek ZIP, disable it or move its folder out of the plugins directory to avoid duplicate controls. GitHub users can keep their current configuration and update with the following command, then restart Desktop.
+
+```sh
+opencode plugin update 'github:Augustine-C/opencode-history-navigator#main'
+```
+
+## Project Peek
+
+Hover over the folder icon in a conversation header, the project row at the top of the sidebar, or a folder below the Home search field. Desktop exposes no hover slot on its built-in project rows, so these controls are separate. Use the sidebar arrow to expand other project folders, or scroll horizontally through the Home list.
+
+Click the icon or row to copy its full path. In a Git worktree, the current row copies the working directory. Its card also shows the main checkout when available. Expand the list and click the main project row to copy that path.
+
+The list uses the current server's non-archived projects in recent activity order. It can include folders outside the native navigation list. Chat counts include top-level sessions known to Desktop. The active project's card shows the Git branch when available. The plugin reads project metadata through OpenCode and does not store paths or read the clipboard.
 
 ## Navigate
 
@@ -63,7 +87,7 @@ History rows and rail cards show the prompt as a single bold line above a quiete
 
 Desktop remembers the rail toggle across conversations and restarts. After you scroll History by hand, reopening the panel restores the messages you were reading. The virtual list restores by message ID, so the pixel offset may change when rows wrap or the window is resized. If needed, History reads older pages while the panel is visible. When the saved prompt no longer exists, History follows the active prompt.
 
-OpenCode keeps the position and context window records separately for each server, folder and session. Each setting retains the 50 most recently used sessions. The plugin saves only the rail toggle and message IDs in Desktop's local plugin store. Message text, Markdown previews and token counts stay in memory.
+OpenCode keeps the position and context window records separately for each server, folder and session. Each setting retains the 50 most recently used sessions. The plugin saves only the module switches and message IDs in Desktop's local plugin store. Message text, Markdown previews and token counts stay in memory.
 
 ## Read the numbers
 
@@ -79,7 +103,7 @@ A completed compaction clears earlier readings until a new measurement arrives. 
 
 With **Keep side panel open across sessions** enabled, the rail follows the visible tab, including third-party plugin tabs. Desktop exposes tab visibility without the dock location. History Navigator ignores the built-in terminal and treats other tabs as side tabs. A third-party bottom dock can therefore move the rail when the side panel is closed. An empty side region falls back to the session's saved state.
 
-The plugin declares no privileged capabilities. It uses the active service connection for read-only session requests and keeps the index in window memory.
+The plugin declares no privileged capabilities. It uses the active service connection for read-only session and project requests and keeps the index in window memory.
 
 The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Switching away from History or collapsing the panel pauses background reads. The rail keeps tracking the timeline. Returning to History or hovering over the rail refreshes stale details. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
 

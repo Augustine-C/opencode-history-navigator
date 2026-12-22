@@ -1,0 +1,19 @@
+{
+  "settings.rail": "訊息導覽列",
+  "settings.rail.description": "在對話中顯示訊息導覽列和懸停預覽。",
+  "settings.panel": "歷史面板",
+  "settings.panel.description": "在側邊面板和「更多」選單中提供對話歷史。",
+  "settings.projects": "專案目錄預覽",
+  "settings.projects.description": "在側邊欄、首頁和對話標題列懸停查看專案目錄。",
+  "peek.projects": "專案目錄",
+  "peek.show": "展開專案目錄",
+  "peek.hide": "收起專案目錄",
+  "peek.chats.other": "{{count}} 個對話",
+  "peek.root": "專案主目錄",
+  "peek.working": "工作目錄",
+  "peek.copy": "按一下複製路徑",
+  "peek.copied": "已複製路徑",
+  "peek.empty": "沒有其他專案目錄",
+  "peek.loading": "正在載入專案…",
+  "peek.failed": "無法載入專案"
+}
