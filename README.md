@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.4.0.zip -d dist/local
+unzip -o dist/history-navigator-1.4.1.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -83,16 +83,16 @@ History rows and rail cards show the prompt as a single bold line above a quiete
 
 Choose **Add to favorites** in a prompt or reply menu, or click the star on a History row or rail preview to save the prompt. A gold rail mark means that at least one indexed message at that position is saved. Click a filled star to remove a favorite.
 
-Open **Favorites** from the command palette or the History panel. Filter by **Session**, **Project** or **All**. Click a result to jump to its message, even in another session known to the active server. Switch back to the original server for remote favorites. Missing or deleted messages may no longer open. Favorites remain until you remove them.
+Open **Favorites** from the command palette or the History panel. Filter by **Session**, **Project** or **All**. Click a result to jump to its message, even in another session known to the active server. Switch back to the original server for remote favorites. Missing or deleted messages may no longer open. Favorites remain until you remove them. When you jump within a session, History keeps its reading position until Desktop confirms the target as the active message.
 
 ### Organize favorites
 
 - Click the pencil to set a custom name, comma-separated tags and a note. Clear the name to use the original excerpt. **Save** applies the changes. **Cancel** discards them.
-- Search across names, message excerpts, session titles, folder names, servers, notes and tags. Words match together regardless of case. Use `#ux` for an exact tag or `#"design review"` for a tag with spaces. Combine terms, for example `#ux keyboard`.
+- Search across names, message excerpts, session titles, folder names, servers, notes and tags. Words match together regardless of case. Use `#ux` for an exact tag or `#"design review"` for a tag with spaces. Combine terms, for example `#ux keyboard`. Tags on each result use the same syntax as the search field.
 - Click the folder button to group results by project. The clock returns to newest first. The grouping preference survives restarts. Filtering and grouping do not change the saved order.
-- Existing 1.3.0 favorites work without migration. Removing a favorite also removes its custom name, tags and note.
+- Existing 1.3.0 favorites work without migration. Removing a favorite also removes its custom name, tags and note. If a different window has edited a favorite, review the updated entry before removing it.
 
-Favorites are local to Desktop and shared across its windows. Each record stores server, project, session and message identifiers, a folder label, a short session title, message role, date and up to 72 characters of message text. A project without an ID uses its directory as the project key. The optional name, tags and note are stored with that record. These details can include sensitive text. Favorites use a separate store without the 50-session eviction policy.
+Favorites are local to Desktop and shared across its windows. Each record stores server, project, session and message identifiers, a folder label, a short session title, message role, date and up to 72 characters of message text. A project without an ID uses its directory as the project key. Filtering and grouping use the current project of each known session so older directory-based favorites stay together. The optional name, tags and note are stored with that record. These details can include sensitive text. Favorites use a separate store without the 50-session eviction policy.
 
 ## Saved preferences
 
