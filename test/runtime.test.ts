@@ -1302,3 +1302,27 @@ test("a queued favorite jump only clears the reading position on a matching time
   w.services.Timeline.ActiveMessageChanged.Fire("u12")
   expect(w.saved.get(key)).toEqual({})
 })
+
+test("favorite labels trim long whitespace before counting Unicode code points", () => {
+  const w = windowFixture()
+  favoriteFixture(w).menu("u1", " ".repeat(511) + "👋Hi" + "\n".repeat(900) + "🌍").onPress()
+  expect(w.saved.get("favorites")[0].excerpt).toBe("👋Hi 🌍")
+})
+
+test("tag labels are searchable as displayed and name-only edits preserve legacy tags", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  f.menu("u2").onPress()
+  const store = w.services.Store.Value("favorites", [])
+  const tags = ["Design review", "#123"]
+  store.Set([{ ...store.Get()[0], tags }])
+  w.commands.get("favorites").run()
+  const edit = favoriteForm(w)
+  edit.name.SetText("Updated")
+  edit.save()
+  expect(store.Get()[0].tags).toEqual(tags)
+  const label = f.row(0)[0].args[1][2].args[0]
+  expect(label).toBe('#"Design review"  ##123')
+  f.panel().args[1][2].args[1][0].args[0].editor.SetText(label)
+  expect(w.list().count).toBe(1)
+})

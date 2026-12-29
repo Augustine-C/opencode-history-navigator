@@ -1,4 +1,4 @@
-const { groupProjects } = require("../data/favorites")
+const { formatTag, groupProjects } = require("../data/favorites")
 const ui = require("@opencode/ui")
 
 function star(env, messageId, text, role = "user", menu = false) {
@@ -104,7 +104,7 @@ function favoriteRow({ favorites: f, I18n }, item) {
       }, [
         ui.text(title, { w: "full", size: 13, weight: "medium", truncate: true, noWrap: true, dir: "auto" }),
         item.note && ui.text(item.note.replace(/\s+/g, " "), { ...small, size: 12 }),
-        item.tags?.length > 0 && ui.text(item.tags.map((tag) => "#" + tag).join("  "), { ...small, color: "accent" }),
+        item.tags?.length > 0 && ui.text(item.tags.map(formatTag).join("  "), { ...small, color: "accent" }),
         ui.text(source, small),
         ui.text(I18n.Date(item.created, "monthDayTime") + " · " + f.t(item.role), small),
       ]),

@@ -2,8 +2,19 @@ const { parseTags, search } = require("../data/favorites")
 const { basename } = require("../data/projects")
 
 function label(text) {
-  const chars = Array.from((text || "").slice(0, 512).replace(/\s+/g, " ").trim())
-  return chars.length > 72 ? chars.slice(0, 71).join("") + "…" : chars.join("")
+  const chars = []
+  let space = false
+  for (const char of text || "") {
+    if (/\s/.test(char)) {
+      space = chars.length > 0
+      continue
+    }
+    if (space) chars.push(" ")
+    space = false
+    chars.push(char)
+    if (chars.length > 72) return chars.slice(0, 71).join("") + "…"
+  }
+  return chars.join("")
 }
 
 function key(item) {
@@ -47,7 +58,8 @@ function createFavorites(env, state) {
   function save() {
     if (!editing) return
     const name = fields.name.Text().trim()
-    const tags = parseTags(fields.tags.Text())
+    const input = fields.tags.Text()
+    const tags = editing.tags && input === editing.tags.join(", ") ? editing.tags : parseTags(input)
     const note = fields.note.Text().trim()
     if (
       Array.from(name).length > 100 || Array.from(note).length > 2000 ||

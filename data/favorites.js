@@ -3,7 +3,7 @@ function parseTags(value) {
   const seen = new Set()
   const tags = []
   for (const part of value.split(/[,，、;；\n]/)) {
-    const tag = part.trim().replace(/^#+/, "").trim().replace(/\s+/g, " ")
+    const tag = part.replace(/^[#\s]+/, "").trim().replace(/\s+/g, " ")
     const key = tag.toLowerCase()
     if (!tag || seen.has(key)) continue
     tags.push(tag)
@@ -12,18 +12,36 @@ function parseTags(value) {
   return tags
 }
 
+function formatTag(tag) {
+  return "#" + (/[\s"\\]/.test(tag) ? JSON.stringify(tag) : tag)
+}
+
 function search(items, query) {
-  const terms = query.toLowerCase().match(/#"[^"]+"|\S+/g)
+  const terms = query.match(/#"(?:\\.|[^"\\])*"|\S+/g)
   if (!terms) return items
+  const words = []
+  const required = []
+  for (const term of terms) {
+    if (!term.startsWith("#")) {
+      words.push(term.toLowerCase())
+      continue
+    }
+    let tag = term.slice(1)
+    if (tag.startsWith('"')) {
+      try {
+        tag = JSON.parse(tag)
+      } catch {
+        // A partially typed quoted tag is not an exact match yet.
+        return []
+      }
+    }
+    required.push(tag.toLowerCase())
+  }
   return items.filter((item) => {
     const tags = (item.tags || []).map((tag) => tag.toLowerCase())
     const text = [item.name, item.excerpt, item.note, item.title, item.folder, item.serverId, ...tags]
       .join(" ").toLowerCase()
-    return terms.every((term) => {
-      if (!term.startsWith("#")) return text.includes(term)
-      const tag = term.slice(1).replace(/^"|"$/g, "")
-      return tags.includes(tag)
-    })
+    return required.every((tag) => tags.includes(tag)) && words.every((word) => text.includes(word))
   })
 }
 
@@ -45,4 +63,4 @@ function groupProjects(items) {
   return rows
 }
 
-module.exports = { parseTags, search, groupProjects }
+module.exports = { formatTag, parseTags, search, groupProjects }
