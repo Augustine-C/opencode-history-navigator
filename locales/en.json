@@ -57,5 +57,18 @@
   "favorites.unavailable": "Session unavailable. The favorite is still saved.",
   "favorites.server": "Switch to the original server to open this favorite.",
   "favorites.user": "Prompt",
-  "favorites.assistant": "Reply"
+  "favorites.assistant": "Reply",
+  "favorites.search": "Search favorites or #tag",
+  "favorites.edit": "Edit favorite",
+  "favorites.name": "Name",
+  "favorites.tags": "Tags",
+  "favorites.hint": "Separate tags with commas",
+  "favorites.note": "Note",
+  "favorites.save": "Save",
+  "favorites.cancel": "Cancel",
+  "favorites.group": "Group by project",
+  "favorites.flat": "Show by date",
+  "favorites.noResults": "No favorites match your search.",
+  "favorites.conflict": "This favorite changed in another window. Reopen it before saving.",
+  "favorites.limits": "Use up to 100 characters for the name, 2,000 for the note and 20 tags of up to 32 characters each."
 }

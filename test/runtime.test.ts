@@ -148,6 +148,17 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
   const ctx = {
     GetService: (key: keyof typeof services) => services[key],
     CreateSignal: signal,
+    CreateEditor(text = "") {
+      const Changed = signal()
+      return {
+        Changed,
+        Text: () => text,
+        SetText(value: string) {
+          text = value
+          Changed.Fire(text)
+        },
+      }
+    },
     AddSetting: (spec: any) => settings.set(spec.id, spec),
     AddPanel: (spec: any) => panels.set(spec.id, spec),
     AddCommand: (spec: any) => commands.set(spec.id, spec),
@@ -1089,4 +1100,78 @@ test("favorites survive the host's 50-session history position limit", () => {
   const restored = windowFixture(undefined, w.saved)
   restored.commands.get("favorites").run()
   expect(restored.list().count).toBe(55)
+})
+
+function favoriteForm(w: ReturnType<typeof windowFixture>) {
+  const f = favoriteFixture(w)
+  f.row(0)[1].args[0].onPress()
+  const parts = f.panel().args[1]
+  const fields = parts.slice(2, 5).map((node: any) => node.args[1][1].args[0].editor)
+  const buttons = parts.at(-1).args[1]
+  return {
+    name: fields[0], tags: fields[1], note: fields[2],
+    save: buttons[2].args[0].onPress, cancel: buttons[1].args[0].onPress,
+  }
+}
+
+test("v1.3 entries can be annotated, searched and grouped after restart without changing the target", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  f.menu("u24", "Original question").onPress()
+  w.commands.get("favorites").run()
+  const original = w.saved.get("favorites")[0]
+  expect(original).not.toHaveProperty("tags")
+  const draft = favoriteForm(w)
+  draft.name.SetText("discard")
+  draft.cancel()
+  expect(w.saved.get("favorites")[0]).toEqual(original)
+  const edit = favoriteForm(w)
+  edit.name.SetText("  New title ")
+  edit.note.SetText("first line\nsecond line")
+  edit.tags.SetText("Test，#test, 中文")
+  edit.save()
+  expect(w.saved.get("favorites")[0]).toEqual({
+    ...original, name: "New title", tags: ["Test", "中文"], note: "first line\nsecond line",
+  })
+  f.panel().args[1][1].args[1].at(-1).args[0].onPress()
+  const restored = windowFixture(undefined, w.saved)
+  restored.commands.get("favorites").run()
+  const panel = favoriteFixture(restored)
+  const query = panel.panel().args[1][2].args[1][0].args[0].editor
+  query.SetText("#中文 second Original")
+  expect(restored.list().count).toBe(2)
+  expect(panel.row(1)[0].args[0].label).toBe("New title")
+  panel.row(1)[0].args[0].onPress()
+  expect(restored.jumps).toEqual(["u24"])
+  query.SetText("absent")
+  expect(panel.panel().args[1][4].args[0]).toBe("favorites.noResults")
+})
+
+test("a stale form cannot overwrite another window's edits or restore a deleted favorite", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  f.menu("u1").onPress()
+  w.commands.get("favorites").run()
+  const form = favoriteForm(w)
+  const store = w.services.Store.Value("favorites", [])
+  store.Set([{ ...store.Get()[0], name: "Other window" }])
+  form.name.SetText("Local")
+  form.save()
+  expect(store.Get()[0].name).toBe("Other window")
+  store.Set([])
+  form.save()
+  expect(store.Get()).toEqual([])
+})
+
+test("overlong annotations are rejected without truncating or dropping a draft", () => {
+  const w = windowFixture()
+  favoriteFixture(w).menu("u1").onPress()
+  w.commands.get("favorites").run()
+  const form = favoriteForm(w)
+  form.note.SetText("a".repeat(2001))
+  form.save()
+  expect(w.saved.get("favorites")[0].note).toBeUndefined()
+  form.note.SetText("fixed")
+  form.save()
+  expect(w.saved.get("favorites")[0].note).toBe("fixed")
 })

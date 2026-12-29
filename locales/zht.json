@@ -21,5 +21,18 @@
   "favorites.unavailable": "無法開啟對話，已保留收藏。",
   "favorites.server": "請切換到原伺服器後開啟收藏。",
   "favorites.user": "提問",
-  "favorites.assistant": "回覆"
+  "favorites.assistant": "回覆",
+  "favorites.search": "搜尋收藏或 #標籤",
+  "favorites.edit": "編輯收藏",
+  "favorites.name": "名稱",
+  "favorites.tags": "標籤",
+  "favorites.hint": "以逗號分隔多個標籤",
+  "favorites.note": "備註",
+  "favorites.save": "儲存",
+  "favorites.cancel": "取消",
+  "favorites.group": "依專案分組",
+  "favorites.flat": "依時間排列",
+  "favorites.noResults": "沒有符合搜尋條件的收藏。",
+  "favorites.conflict": "這筆收藏已在其他視窗變更，請重新開啟後再儲存。",
+  "favorites.limits": "名稱最多 100 字，備註最多 2000 字，標籤最多 20 個，每個最多 32 字。"
 }

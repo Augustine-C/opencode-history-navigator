@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.3.0.zip -d dist/local
+unzip -o dist/history-navigator-1.4.0.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -85,7 +85,14 @@ Choose **Add to favorites** in a prompt or reply menu, or click the star on a Hi
 
 Open **Favorites** from the command palette or the History panel. Filter by **Session**, **Project** or **All**. Click a result to jump to its message, even in another session known to the active server. Switch back to the original server for remote favorites. Missing or deleted messages may no longer open. Favorites remain until you remove them.
 
-Favorites are local to Desktop and shared across its windows. Each record stores server, project, session and message identifiers, a folder label, a short session title, message role, date and up to 72 characters of message text. A project without an ID uses its directory as the project key. These details can include sensitive text. Favorites use a separate store without the 50-session eviction policy.
+### Organize favorites
+
+- Click the pencil to set a custom name, comma-separated tags and a note. Clear the name to use the original excerpt. **Save** applies the changes. **Cancel** discards them.
+- Search across names, message excerpts, session titles, folder names, servers, notes and tags. Words match together regardless of case. Use `#ux` for an exact tag or `#"design review"` for a tag with spaces. Combine terms, for example `#ux keyboard`.
+- Click the folder button to group results by project. The clock returns to newest first. The grouping preference survives restarts. Filtering and grouping do not change the saved order.
+- Existing 1.3.0 favorites work without migration. Removing a favorite also removes its custom name, tags and note.
+
+Favorites are local to Desktop and shared across its windows. Each record stores server, project, session and message identifiers, a folder label, a short session title, message role, date and up to 72 characters of message text. A project without an ID uses its directory as the project key. The optional name, tags and note are stored with that record. These details can include sensitive text. Favorites use a separate store without the 50-session eviction policy.
 
 ## Saved preferences
 
