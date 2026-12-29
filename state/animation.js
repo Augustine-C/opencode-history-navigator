@@ -6,7 +6,7 @@ function markerStyle(distance, strength) {
 
 function createAnimation(ctx, app) {
   const changed = ctx.CreateSignal()
-  const state = { position: 0, strength: 0 }
+  const state = { offset: 0, strength: 0 }
   let target = 0
   let strength = 0
   let frame
@@ -14,26 +14,26 @@ function createAnimation(ctx, app) {
   function reset() {
     frame?.cancel()
     frame = undefined
-    state.position = target
+    state.offset = target
     state.strength = strength
     changed.Fire()
   }
 
-  function move(position) {
-    if (position !== undefined) target = position
-    strength = position === undefined ? 0 : 1
-    if (!state.strength) state.position = target
+  function move(offset) {
+    if (offset !== undefined) target = offset
+    strength = offset === undefined ? 0 : 1
+    if (!state.strength) state.offset = target
     if (app.ReducedMotion()) return reset()
-    if (frame || (state.position === target && state.strength === strength)) return
+    if (frame || (state.offset === target && state.strength === strength)) return
     frame = task.spawn(async () => {
       while (true) {
         const dt = await task.wait()
         // Exponential easing measured in seconds. A changing pointer retargets this same loop.
         const factor = 1 - Math.exp((-4 * dt) / (strength ? 0.08 : 0.18))
-        state.position += (target - state.position) * factor
+        state.offset += (target - state.offset) * factor
         state.strength += (strength - state.strength) * factor
-        if (Math.abs(target - state.position) < 0.005 && Math.abs(strength - state.strength) < 0.01) {
-          state.position = target
+        if (Math.abs(target - state.offset) < 0.005 && Math.abs(strength - state.strength) < 0.01) {
+          state.offset = target
           state.strength = strength
           frame = undefined
           changed.Fire()

@@ -13,7 +13,9 @@ function rail(env, props) {
   const pitch = height / count
   const active = state.positions.get(state.activeId) ?? total - 1
   const marked = indexAt(active / (total - 1), count)
-  const { position, strength } = animation.state
+  // Pagination can change the pitch and tick count without another pointer event.
+  const { offset, strength } = animation.state
+  const position = Math.max(0, Math.min(count - 1, (count - 1) / 2 + offset / pitch))
   const ink = Theme.Resolve("icon-base").slice(0, 7)
   const accent = Theme.Resolve("accent")
   const stars = new Set()

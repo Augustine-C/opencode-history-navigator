@@ -14,9 +14,9 @@ function createNavigation(env, state, animation) {
     closing = undefined
   }
 
-  function close() {
+  function close(releaseOffset) {
     // Ignore the synthetic hover at the release point after a drag or Escape.
-    dismissedAt = pressed ? state.previewOffset : undefined
+    dismissedAt = pressed ? (releaseOffset ?? state.previewOffset) : undefined
     pressed = undefined
     state.previewOffset = undefined
     state.previewReady = false
@@ -45,11 +45,11 @@ function createNavigation(env, state, animation) {
     return Math.max(0, Math.min(1, 0.5 + offset / (height - height / count)))
   }
 
-  function preview(id, offset, height, count) {
+  function preview(id, offset) {
     if (!id || !state.positions.has(id)) return close()
     keep()
     if (state.previewOffset === offset && state.previewId === id) return
-    animation.move(ratioAt(offset, height, count) * (count - 1))
+    animation.move(offset)
     const same = id === state.previewId
     state.previewOffset = offset
     state.previewId = id
@@ -71,7 +71,7 @@ function createNavigation(env, state, animation) {
     dismissedAt = undefined
     if (state.previewId && state.previewOffset === offset) return keep()
     const index = indexAt(ratioAt(offset, height, count), state.rows.length)
-    preview(state.rows[index]?.id, offset, height, count)
+    preview(state.rows[index]?.id, offset)
   }
 
   function drag(event, height, count) {
@@ -85,7 +85,7 @@ function createNavigation(env, state, animation) {
       const index = visible ?? indexAt(ratioAt(offset, height, count), rows.length)
       pressed = { offset, rows, index, height, count, fine: event.shift, dragging: false }
       env.Layout.Focus("history-rail")
-      return preview(rows[index]?.id, offset, height, count)
+      return preview(rows[index]?.id, offset)
     }
     if (!pressed) return
     const delta = offset - pressed.offset
@@ -95,13 +95,13 @@ function createNavigation(env, state, animation) {
       const next = fine
         ? Math.max(0, Math.min(rows.length - 1, index + Math.trunc(delta / 4)))
         : indexAt(ratioAt(offset, pressed.height, pressed.count), rows.length)
-      preview(rows[next].id, offset, height, count)
+      preview(rows[next].id, offset)
     }
-    if (pressed && event.phase === "up") jump(state.previewId)
+    if (pressed && event.phase === "up") jump(state.previewId, offset)
   }
 
-  function jump(id) {
-    close()
+  function jump(id, releaseOffset) {
+    close(releaseOffset)
     if (!state.positions.has(id) || !state.current(env.Sessions.Routed())) return
     if (env.Timeline.ScrollToMessage(state.route.id, id, { highlight: true })) {
       state.position.follow()

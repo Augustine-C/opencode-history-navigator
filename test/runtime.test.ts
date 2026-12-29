@@ -1230,3 +1230,75 @@ test("legacy directory favorites follow resolved projects across sessions withou
   w.services.Sessions.RoutedChanged.Fire()
   expect(w.list().version).not.toBe(other.version)
 })
+
+test("rail magnification stays under a stationary pointer when the rail grows", async () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  w.changeCount(4)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  const request = w.services.Server.RequestAsync
+  w.services.Server.RequestAsync = async (...args) => {
+    const res = await request(...args)
+    if (args[1].includes("limit=")) {
+      Object.assign(res.json, {
+        data: Array.from({ length: 100 }, (_, i) => ({
+          type: "user", id: "u" + (3 - i), time: { created: 1 }, text: "Prompt " + (3 - i),
+        })),
+      })
+    }
+    return res
+  }
+  const enlargedOffset = () => {
+    const canvas = w.rail().args[1][0].args[0]
+    const tick = canvas.shapes.find((shape: any) => shape.rect[2] === 28)
+    return tick.rect[1] + 1 - canvas.h / 2
+  }
+  railGesture(w).move(15)
+  expect(enlargedOffset()).toBe(-5)
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.list().count).toBe(100)
+  expect(enlargedOffset()).toBe(-5)
+  const g = railGesture(w)
+  g.move(115)
+  expect(g.label()).toBe("Prompt 1")
+  g.down(115)
+  g.up(115)
+  expect(w.jumps).toEqual(["u1"])
+})
+
+test("one point of click jitter does not reopen the preview or request a new target", () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const g = railGesture(w)
+  g.down(120)
+  g.up(121)
+  g.move(121)
+  w.flush()
+  expect(w.jumps).toEqual(["u500"])
+  expect(w.preview()).toBeNull()
+  expect(w.calls).toBeEmpty()
+  g.move(122)
+  expect(w.preview()).toBeTruthy()
+})
+
+test("a queued favorite jump only clears the reading position on a matching timeline anchor", () => {
+  const key = "historyPosition/local/s"
+  const anchor = { first: "u15", last: "u17" }
+  const w = windowFixture(undefined, new Map([[key, anchor]]))
+  const f = favoriteFixture(w)
+  f.menu("missing").onPress()
+  w.commands.get("favorites").run()
+  f.row(0)[0].args[0].onPress()
+  expect(w.jumps).toEqual(["missing"])
+  w.services.Timeline.ActiveMessageChanged.Fire("u9")
+  expect(w.saved.get(key)).toEqual(anchor)
+  w.flush()
+  w.services.Timeline.ActiveMessageChanged.Fire("missing")
+  expect(w.saved.get(key)).toEqual(anchor)
+  f.menu("u12").onPress()
+  f.row(0)[0].args[0].onPress()
+  w.services.Timeline.ActiveMessageChanged.Fire("u12")
+  expect(w.saved.get(key)).toEqual({})
+})

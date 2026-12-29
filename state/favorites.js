@@ -135,19 +135,39 @@ function createFavorites(env, state) {
     if (state.showFavorites && (scope === "project" || grouped.Get())) changed.Fire()
   })
 
+  // Desktop acknowledges the request before paging. A missing message can
+  // finish silently, so preserve the manual reading position until confirmed.
+  let pending
+  function cancelJump() {
+    pending?.timeout.cancel()
+    pending = undefined
+  }
+
+  function confirmJump(id) {
+    if (!pending || id !== pending.id || state.position !== pending.position) return
+    cancelJump()
+    state.position.follow()
+    state.activate(id)
+  }
+
+  Timeline.ActiveMessageChanged.Connect(confirmJump)
+  Sessions.RoutedChanged.Connect(cancelJump)
+
   function open(item) {
+    cancelJump()
     const session = Sessions.Routed()
     if (session?.serverId !== item.serverId) return toast.Info(t("server"))
     if (!Timeline.ScrollToMessage(item.sessionId, item.messageId, { highlight: true })) {
       return toast.Info(t("unavailable"))
     }
-    if (session.id === item.sessionId) {
-      state.position.follow()
-      state.activate(item.messageId)
+    if (session.id === item.sessionId && state.position) {
+      pending = { id: item.messageId, position: state.position, timeout: task.delay(10, cancelJump) }
+      confirmJump(Timeline.ActiveMessage())
     }
   }
 
   function show(next) {
+    if (!next) cancelJump()
     state.showFavorites = next
     state.changed.Fire()
   }
