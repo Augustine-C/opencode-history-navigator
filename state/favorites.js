@@ -10,6 +10,11 @@ function key(item) {
   return JSON.stringify([item.serverId, item.sessionId, item.messageId])
 }
 
+function unchanged(current, original) {
+  return current && current.created === original.created && current.name === original.name &&
+    current.note === original.note && JSON.stringify(current.tags) === JSON.stringify(original.tags)
+}
+
 function project(session) {
   return session.projectId || session.directory || session.id
 }
@@ -26,7 +31,7 @@ function createFavorites(env, state) {
   let editing
   let items = saved.Get()
   let scope = "all"
-  let ids = new Set()
+  let selected = new Map()
 
   query.Changed.Connect(() => changed.Fire())
   grouped.Changed.Connect(() => changed.Fire())
@@ -55,10 +60,7 @@ function createFavorites(env, state) {
     const id = key(editing)
     const index = latest.findIndex((item) => key(item) === id)
     const current = latest[index]
-    if (!current || current.created !== editing.created || current.name !== editing.name ||
-        current.note !== editing.note || JSON.stringify(current.tags) !== JSON.stringify(editing.tags)) {
-      return toast.Info(t("conflict"))
-    }
+    if (!unchanged(current, editing)) return toast.Info(t("conflict"))
     latest[index] = { ...current, name, tags, note }
     saved.Set(latest)
     edit()
@@ -66,29 +68,33 @@ function createFavorites(env, state) {
 
   function index() {
     const route = Sessions.Routed()
-    ids = new Set(items.filter((item) =>
+    selected = new Map(items.filter((item) =>
       item.serverId === route?.serverId && item.sessionId === route?.id
-    ).map((item) => item.messageId))
+    ).map((item) => [item.messageId, item]))
+    changed.Fire()
   }
 
   saved.Changed.Connect((entries) => {
     items = entries
     index()
     state.revision++
-    changed.Fire()
     state.changed.Fire()
   })
 
   function remove(item) {
     const id = key(item)
-    saved.Set(saved.Get().filter((entry) => key(entry) !== id))
+    const all = saved.Get()
+    const current = all.find((entry) => key(entry) === id)
+    if (!current) return
+    if (!unchanged(current, item)) return toast.Info(t("conflict"))
+    saved.Set(all.filter((entry) => key(entry) !== id))
   }
 
-  function toggle(session, messageId, text, role) {
+  function add(session, messageId, text, role) {
     const item = { serverId: session.serverId, sessionId: session.id, messageId }
     const all = saved.Get()
     const id = key(item)
-    if (all.some((entry) => key(entry) === id)) return remove(item)
+    if (all.some((entry) => key(entry) === id)) return
     saved.Set([{
       ...item,
       project: project(session),
@@ -100,14 +106,34 @@ function createFavorites(env, state) {
     }, ...all])
   }
 
+  // Old records can contain a directory instead of the now-known project ID.
+  // Resolve each session once per view, keeping persisted records intact.
   function list() {
     const session = Sessions.Routed()
-    const matches = search(items, query.Text())
-    if (scope === "all") return matches
-    if (!session) return []
-    return matches.filter((item) => item.serverId === session.serverId &&
-      (scope === "session" ? item.sessionId === session.id : item.project === project(session)))
+    let matches = search(items, query.Text())
+    if (scope !== "all") {
+      if (!session) return []
+      matches = matches.filter((item) => item.serverId === session.serverId &&
+        (scope === "project" || item.sessionId === session.id))
+    }
+    if (scope !== "project" && !grouped.Get()) return matches
+    const projects = new Map()
+    const resolved = matches.map((item) => {
+      const id = JSON.stringify([item.serverId, item.sessionId])
+      if (!projects.has(id)) {
+        const live = session?.serverId === item.serverId && session.id === item.sessionId
+          ? session : Sessions.Get(item.sessionId, item.serverId)
+        projects.set(id, live && project(live))
+      }
+      const value = projects.get(id)
+      return value && value !== item.project ? { ...item, project: value } : item
+    })
+    return scope === "project" ? resolved.filter((item) => item.project === project(session)) : resolved
   }
+
+  Sessions.Changed.Connect(() => {
+    if (state.showFavorites && (scope === "project" || grouped.Get())) changed.Fire()
+  })
 
   function open(item) {
     const session = Sessions.Routed()
@@ -127,11 +153,11 @@ function createFavorites(env, state) {
   }
 
   return {
-    t, key, index, toggle, remove, open, list, show, changed,
+    t, key, index, add, remove, open, list, show, changed,
     query, fields, grouped, edit, save,
     editing: () => editing,
-    has: (id) => ids.has(id),
-    current: () => ids,
+    get: (id) => selected.get(id),
+    current: () => selected.keys(),
     scope: () => scope,
     filter(next) {
       scope = next

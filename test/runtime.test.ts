@@ -94,7 +94,7 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
       ReducedMotion: () => false,
       VisibilityChanged: signal(),
     },
-    Sessions: { List: () => [], Routed: () => session, RoutedChanged: signal(), Changed: signal() },
+    Sessions: { Get: (_id: string, _server: string): typeof session | null => null, List: () => [], Routed: () => session, RoutedChanged: signal(), Changed: signal() },
     Timeline: {
       ActiveMessage: () => "u3",
       ActiveMessageChanged: signal(),
@@ -1174,4 +1174,59 @@ test("overlong annotations are rejected without truncating or dropping a draft",
   form.note.SetText("fixed")
   form.save()
   expect(w.saved.get("favorites")[0].note).toBe("fixed")
+})
+
+test("stale add and remove buttons preserve another window's annotations", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  const add = f.menu("u8")
+  const other = windowFixture(undefined, w.saved)
+  favoriteFixture(other).menu("u8").onPress()
+  const store = w.services.Store.Value("favorites", [])
+  store.Set(store.Get())
+  const remove = f.menu("u8")
+  w.commands.get("favorites").run()
+  const rowRemove = f.row(0).at(-1).args[0]
+  other.commands.get("favorites").run()
+  const form = favoriteForm(other)
+  form.note.SetText("Keep this")
+  form.save()
+  const infos: string[] = []
+  w.services.Toast.Info = (msg) => { infos.push(msg) }
+  add.onPress()
+  expect(store.Get()[0]?.note).toBe("Keep this")
+  remove.onPress()
+  rowRemove.onPress()
+  expect(store.Get()[0]?.note).toBe("Keep this")
+  expect(infos).toEqual(["favorites.conflict", "favorites.conflict"])
+  store.Set(store.Get())
+  f.menu("u8").onPress()
+  expect(store.Get()).toEqual([])
+})
+
+test("legacy directory favorites follow resolved projects across sessions without rewriting the store", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  Object.assign(w.session, { directory: "/repo" })
+  f.menu("u1").onPress()
+  Object.assign(w.session, { projectId: "p" })
+  w.services.Sessions.Changed.Fire(w.session)
+  f.menu("u2").onPress()
+  w.commands.get("favorites").run()
+  f.scope(1)
+  expect(w.list().count).toBe(2)
+  w.services.Store.Value("favoritesByProject", false).Set(true)
+  expect(w.list().count).toBe(3)
+  const old = { ...w.session }
+  w.services.Sessions.Get = (id, server) => id === old.id && server === old.serverId ? old : null
+  w.session.id = w.props.sessionId = "other"
+  w.services.Sessions.RoutedChanged.Fire()
+  expect(w.list().count).toBe(3)
+  expect(w.saved.get("favorites")[1].project).toBe("/repo")
+  f.menu("u4").onPress()
+  f.scope(0)
+  const other = w.list()
+  w.session.id = w.props.sessionId = "s"
+  w.services.Sessions.RoutedChanged.Fire()
+  expect(w.list().version).not.toBe(other.version)
 })

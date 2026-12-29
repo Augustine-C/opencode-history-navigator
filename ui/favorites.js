@@ -6,7 +6,7 @@ function star(env, messageId, text, role = "user", menu = false) {
   const session = Sessions.Routed()
   if (!session || !messageId) return null
   f.changed.Version()
-  const selected = f.has(messageId)
+  const selected = f.get(messageId)
   const label = f.t(selected ? "remove" : "add")
   return ui.button({
     icon: selected ? "starred" : "star",
@@ -15,8 +15,8 @@ function star(env, messageId, text, role = "user", menu = false) {
     variant: "ghost",
     label,
     help: menu ? undefined : label,
-    pressed: selected,
-    onPress: () => f.toggle(session, messageId, text, role),
+    pressed: !!selected,
+    onPress: selected ? () => f.remove(selected) : () => f.add(session, messageId, text, role),
   })
 }
 
