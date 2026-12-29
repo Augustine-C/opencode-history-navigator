@@ -1,8 +1,8 @@
 # History Navigator
 
-Browse a conversation by prompt, preview the final reply, and see how each turn changed the context window. Project Peek shows the full working directory and project root on hover.
+Browse a conversation by prompt, preview the final reply, and see how each turn changed the context window.
 
-History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6 and 2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) (Psychoscript contract 1.22). It runs inside the official desktop app. OpenCode Front's Electron/browser plugin manager and the OpenCode TUI use different plugin formats.
+History Navigator is a standalone GUI plugin for [OpenCode Desktop 2.6.6, 2.6.7 and 2.7.0](https://github.com/anomalyco/opencode/releases/tag/v2.7.0) (Psychoscript contract 1.22). It runs inside the official desktop app. OpenCode Front's Electron/browser plugin manager and the OpenCode TUI use different plugin formats.
 
 ## Install
 
@@ -46,33 +46,27 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.1.0.zip -d dist/local
+unzip -o dist/history-navigator-1.2.0.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
-## Configure the three modules
+## Configure History Navigator
 
-Open **Settings → Extensions → Plugins** and scroll to **History Navigator**. The three switches are independent and on by default. Updating from 1.0.9 keeps your saved rail visibility, reading positions and context boundaries.
+Open **Settings → Extensions → Plugins** and scroll to **History Navigator**. All three switches are independent and on by default. If you previously hid the rail, turn on **History Rail** here to show it again.
 
 | Switch | Effect |
 | --- | --- |
 | History Rail | Show message markers and hover previews. The header clock and **Toggle history rail** change the same setting. |
 | History Panel | Offer the History tab and **Open conversation history** command. Turning this off closes the active History panel. |
-| Project Peek | Show folder controls in the sidebar, Home and the session header. Turning this off stops project lookups. |
+| Project Peek | Hover over the folder in the session header to see the project name, working directory, known top-level chat count and Git branch when available. Click to copy the working directory. |
 
-If you installed the standalone Project Peek ZIP, disable it or move its folder out of the plugins directory to avoid duplicate controls. GitHub users can keep their current configuration and update with the following command, then restart Desktop.
+For Git worktrees, the card also shows the main checkout when known. Project details load on hover. The plugin adds no project list to the sidebar or Home.
+
+GitHub users can keep their current configuration and update with the following command, then restart Desktop.
 
 ```sh
 opencode plugin update 'github:Augustine-C/opencode-history-navigator#main'
 ```
-
-## Project Peek
-
-Hover over the folder icon in a conversation header, the project row at the top of the sidebar, or a folder below the Home search field. Desktop exposes no hover slot on its built-in project rows, so these controls are separate. Use the sidebar arrow to expand other project folders, or scroll horizontally through the Home list.
-
-Click the icon or row to copy its full path. In a Git worktree, the current row copies the working directory. Its card also shows the main checkout when available. Expand the list and click the main project row to copy that path.
-
-The list uses the current server's non-archived projects in recent activity order. It can include folders outside the native navigation list. Chat counts include top-level sessions known to Desktop. The active project's card shows the Git branch when available. The plugin reads project metadata through OpenCode and does not store paths or read the clipboard.
 
 ## Navigate
 
@@ -80,7 +74,9 @@ History rows and rail cards show the prompt as a single bold line above a quiete
 
 - Open a conversation and choose **Open conversation history** from the command palette, or pick **History** in the side panel's **+** menu. Narrow windows offer **History** under **More**.
 - Click a row to reveal its prompt. Scrolling the list by hand pauses automatic following. Click a row or jump from the rail to resume.
-- Use the header clock or **Toggle history rail** to hide or show the rail. With at least two prompts indexed, the rail sits along the trailing edge of the conversation. Opening or resizing History, Context or Review moves both the rail and the preview with the divider. In narrow windows the rail stays on the window edge, including when switching to Changes. Hover for a preview. Click the rail or card to jump. There is no drag navigation.
+- Use the header clock or **Toggle history rail** to hide or show the rail. With at least two prompts indexed, the rail sits along the trailing edge of the conversation. Opening or resizing History, Context or Review moves both the rail and the preview with the divider. In narrow windows the rail stays on the window edge, including when switching to Changes.
+- Hover for a preview. Click the rail or card to jump. To browse without moving the conversation, drag along the rail and release over it to jump once. Press **Escape** or move outside the rail to cancel.
+- For precise navigation in long conversations, hold **Shift** when starting a drag. Moving four logical pixels up or down selects the previous or next prompt. The drag keeps the prompt order it started with, even if older pages load or new messages arrive.
 - Focus the rail and use **↑ / ↓** to move one prompt, **Page Up / Page Down** to move ten, **Home / End** to reach the first or last indexed prompt, or **Escape** to dismiss a preview. Reduced motion makes width changes immediate.
 
 ## Saved preferences
@@ -105,7 +101,7 @@ With **Keep side panel open across sessions** enabled, the rail follows the visi
 
 The plugin declares no privileged capabilities. It uses the active service connection for read-only session and project requests and keeps the index in window memory.
 
-The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Switching away from History or collapsing the panel pauses background reads. The rail keeps tracking the timeline. Returning to History or hovering over the rail refreshes stale details. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
+The initial index comes from the host timeline. Opening History or pausing over a prompt reads the original messages in pages of 100. Fast drags preview the local index and wait for a pause before requesting reply details. When earlier prompts arrive, the card stays by the pointer and keeps its message ID. Start a new drag to include the expanded range. Switching away from History or collapsing the panel pauses background reads. The rail keeps tracking the timeline. Returning to History or hovering over the rail refreshes stale details. Scrolling toward the top loads older details. **Load earlier messages** requests another page. Counts and positions refer to the indexed range and can change as earlier prompts arrive. Very distant jumps are subject to the host's history paging and timeout limits.
 
 Offline fixtures and failed reads can show a labelled **Summary** from the host. This may combine several steps. Only original messages supply exact last replies and context changes. Use **Retry loading history** to retry failed requests.
 

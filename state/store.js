@@ -17,6 +17,8 @@ function createStore(env) {
     revision: 0,
     activeId: undefined,
     previewId: undefined,
+    previewOffset: undefined,
+    previewReady: false,
     preferences,
     railVisible: preferences.rail.Get() !== false,
     loading: false,
@@ -109,7 +111,7 @@ function createStore(env) {
   }
 
   function wantsDetails() {
-    return !!state.previewId || panelVisible()
+    return (state.previewReady && !!state.previewId) || panelVisible()
   }
 
   // Only fetch older pages while a visible row or the hover target needs them.
@@ -118,7 +120,7 @@ function createStore(env) {
     const panel = panelVisible()
     const target = panel && state.position.target()
     if (target && !state.positions.has(target)) return true
-    return incomplete(state.previewId) || (panel && (incomplete(target) || incomplete(wanted)))
+    return (state.previewReady && incomplete(state.previewId)) || (panel && (incomplete(target) || incomplete(wanted)))
   }
 
   function incomplete(id) {

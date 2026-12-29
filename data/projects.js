@@ -16,57 +16,24 @@ function wrapPath(text) {
   return text.replace(/[^\\/\s]{20}|[\\/]/gu, "$&\u200b")
 }
 
-function projectRows(projects, directory) {
-  const rows = []
-  const seen = new Set()
+function currentProject(projects, directory, location) {
   const key = pathKey(directory)
-  let exact
-  let sandbox
-  for (const p of Array.isArray(projects) ? projects : []) {
-    if (typeof p?.canonical !== "string" || !p.canonical || p.time?.archived != null) continue
-    const root = pathKey(p.canonical)
-    if (seen.has(root)) continue
-    seen.add(root)
-    const row = {
-      id: p.id,
-      name: p.name?.trim() || basename(p.canonical),
-      path: p.canonical,
-      git: p.vcs === "git",
-      active: p.time?.active || 0,
-    }
-    if (root === key) exact = row
-    else {
-      if (p.sandboxes?.some((d) => pathKey(d) === key)) sandbox = row
-      rows.push(row)
-    }
-  }
-  rows.sort((a, b) => b.active - a.active)
-  if (!directory) return { rows }
-  const project = exact || sandbox
+  const list = Array.isArray(projects)
+    ? projects.filter((p) => typeof p?.canonical === "string" && p.canonical && p.time?.archived == null)
+    : []
+  // Manually created worktrees may only be known to the location endpoint.
+  const ref = pathKey(location?.directory) === key ? location?.project : undefined
+  const project =
+    list.find((p) => pathKey(p.canonical) === key) ||
+    list.find((p) => p.sandboxes?.some((d) => pathKey(d) === key)) ||
+    (ref?.id && (list.find((p) => p.id === ref.id) || ref))
+  const root = project?.canonical
   return {
-    current: {
-      ...project,
-      name: project?.name || basename(directory),
-      path: directory,
-      root: exact ? undefined : sandbox?.path,
-    },
-    rows,
-  }
-}
-
-// A manually created Git worktree may be absent from the project's sandbox list.
-function resolveLocation(current, rows, location) {
-  const project = location?.project
-  if (!project?.id || pathKey(location.directory) !== pathKey(current.path)) return current
-  const row = rows.find((r) => r.id === project.id)
-  const root = row?.path || project.canonical
-  return {
-    ...current,
-    ...row,
-    id: project.id,
-    path: current.path,
-    name: row?.name || (root ? basename(root) : current.name),
-    root: pathKey(root) === pathKey(current.path) ? undefined : root,
+    id: project?.id,
+    name: project?.name?.trim() || basename(root || directory),
+    git: project?.vcs === "git",
+    path: directory,
+    root: pathKey(root) === key ? undefined : root,
   }
 }
 
@@ -77,4 +44,4 @@ function countChats(sessions, row) {
   ).length
 }
 
-module.exports = { wrapPath, basename, projectRows, resolveLocation, countChats }
+module.exports = { wrapPath, basename, currentProject, countChats }

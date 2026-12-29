@@ -29,7 +29,6 @@ function rail(env, props) {
     })
   }
 
-  const ratio = (event) => Math.max(0, Math.min(1, ((event.ny ?? 0) * count - 0.5) / (count - 1)))
   return ui.frame(
     {
       key: "history-rail",
@@ -44,21 +43,30 @@ function rail(env, props) {
       onHover: (event) => (event.entered ? nav.keep() : nav.leave()),
     },
     [
-      ui.canvas({
-        w: railWidth,
-        h: height,
-        viewBox: [railWidth, height],
-        shapes,
-        onPointerMove: (event) => {
-          if (!event.buttons && event.inside !== false) nav.hover(ratio(event), count)
+      ui.canvas(
+        {
+          w: railWidth,
+          h: height,
+          viewBox: [railWidth, height],
+          shapes,
+          onPointerMove: (event) => {
+            if (event.buttons || event.inside === false) return
+            nav.hover((event.y ?? event.ny * height) - height / 2, height, count)
+          },
         },
-        onPointerDown: (event) => {
-          if (event.button === "left") nav.press(event.y, ratio(event))
-        },
-        onPointerUp: (event) => {
-          if (event.button === "left" && event.inside !== false) nav.release(event.y)
-        },
-      }),
+        // Canvas pointer-up omits cancellation. A child box receives the
+        // complete drag gesture, including Escape and window focus loss.
+        [
+          ui.box({
+            w: railWidth,
+            h: height,
+            onDrag: (event) => {
+              if (event.x < 0 || event.x >= railWidth || event.y < 0 || event.y >= height) return nav.close()
+              nav.drag(event, height, count)
+            },
+          }),
+        ],
+      ),
     ],
   )
 }

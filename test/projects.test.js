@@ -1,66 +1,36 @@
 import { test, expect } from "bun:test"
-import { basename, projectRows, resolveLocation, countChats, wrapPath } from "../data/projects"
+import { basename, currentProject, countChats, wrapPath } from "../data/projects"
 
 const git = { id: "g", name: "Example", canonical: "D:\\repos\\Example", vcs: "git", time: { active: 20 } }
 const tree = "D:\\trees\\新功能"
 
-test("the default directory appears only once, preserving actual Windows casing", () => {
-  const { current, rows } = projectRows([git], "d:/REPOS/example/")
+test("the header preserves the actual Windows directory casing", () => {
+  const current = currentProject([git], "d:/REPOS/example/")
   expect(current.name).toBe("Example")
   expect(current.path).toBe("d:/REPOS/example/")
   expect(current.root).toBeUndefined()
-  expect(rows).toEqual([])
 })
 
-test("sandbox and default project directories stay separately copyable", () => {
-  const { current, rows } = projectRows([{ ...git, sandboxes: [tree] }], tree)
-  expect(current).toMatchObject({ id: "g", name: "Example", root: git.canonical, path: tree })
-  expect(rows.map((row) => row.path)).toEqual([git.canonical])
-})
-
-test("a manually added worktree resolves via location, ignoring unrelated responses", () => {
-  const { current, rows } = projectRows([git], tree)
-  const location = { directory: tree, project: { id: "g", directory: tree, canonical: git.canonical } }
-  expect(resolveLocation(current, rows, location)).toMatchObject({
-    name: "Example",
-    git: true,
-    path: tree,
-    root: git.canonical,
-  })
-  expect(resolveLocation(current, [], location).root).toBe(git.canonical)
-  expect(resolveLocation(current, rows, { ...location, directory: "/other" })).toBe(current)
-  expect(resolveLocation(current, rows, undefined)).toBe(current)
+test("worktrees retain the working path and show the main checkout", () => {
+  const expected = { id: "g", name: "Example", root: git.canonical, path: tree, git: true }
+  expect(currentProject([{ ...git, sandboxes: [tree] }], tree)).toMatchObject(expected)
+  const location = { directory: tree, project: { id: "g", canonical: git.canonical } }
+  expect(currentProject([git], tree, location)).toMatchObject(expected)
+  expect(currentProject([], tree, location).root).toBe(git.canonical)
+  expect(currentProject([git], tree, { ...location, directory: "/other" }).id).toBeUndefined()
 })
 
 test("an exact project wins over a stale sandbox reference", () => {
-  const { current } = projectRows(
-    [
-      { id: "t", canonical: tree },
-      { ...git, sandboxes: [tree] },
-    ],
-    tree,
-  )
+  const current = currentProject([{ ...git, sandboxes: [tree] }, { id: "t", canonical: tree }], tree)
   expect(current.id).toBe("t")
   expect(current.root).toBeUndefined()
-})
-
-test("same names, case-sensitive Unix paths, duplicates and archived projects", () => {
-  const { rows } = projectRows([
-    { canonical: "/lib/app" },
-    { canonical: "/Lib/app", time: { active: 3 } },
-    { canonical: "/lib/app/" },
-    { canonical: "/old", time: { archived: 4 } },
-    null,
-  ])
-  expect(rows.map((r) => r.path)).toEqual(["/Lib/app", "/lib/app"])
 })
 
 test("handles drive roots, network shares and missing project metadata", () => {
   expect(basename("/")).toBe("/")
   expect(basename("C:\\")).toBe("C:\\")
   expect(basename("\\\\host\\share\\")).toBe("share")
-  expect(projectRows(null, tree).current.name).toBe("新功能")
-  expect(projectRows(null)).toEqual({ rows: [] })
+  expect(currentProject(null, tree).name).toBe("新功能")
 })
 
 test("counts main chats across worktrees without including subagents or another project", () => {

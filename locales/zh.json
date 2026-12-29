@@ -4,16 +4,10 @@
   "settings.panel": "历史面板",
   "settings.panel.description": "在侧边面板和“更多”菜单中提供会话历史。",
   "settings.projects": "项目目录预览",
-  "settings.projects.description": "在侧栏、主页和会话标题栏悬停查看项目目录。",
-  "peek.projects": "项目目录",
-  "peek.show": "展开项目目录",
-  "peek.hide": "收起项目目录",
+  "settings.projects.description": "悬停在会话标题栏的文件夹图标上查看项目信息。",
   "peek.chats.other": "{{count}} 个会话",
   "peek.root": "项目主目录",
   "peek.working": "工作目录",
   "peek.copy": "点击复制路径",
-  "peek.copied": "已复制路径",
-  "peek.empty": "没有其他项目目录",
-  "peek.loading": "正在加载项目…",
-  "peek.failed": "项目加载失败"
+  "peek.copied": "已复制路径"
 }

@@ -5,9 +5,9 @@ function indexAt(ratio, count) {
 
 function createNavigation(env, state, animation) {
   let pressed
-  let hoverRatio
   let closing
   let hoverLoad
+  let dismissedAt
 
   function keep() {
     closing?.cancel()
@@ -15,8 +15,11 @@ function createNavigation(env, state, animation) {
   }
 
   function close() {
+    // Ignore the synthetic hover at the release point after a drag or Escape.
+    dismissedAt = pressed ? state.previewOffset : undefined
     pressed = undefined
-    hoverRatio = undefined
+    state.previewOffset = undefined
+    state.previewReady = false
     keep()
     hoverLoad?.cancel()
     hoverLoad = undefined
@@ -27,6 +30,8 @@ function createNavigation(env, state, animation) {
   }
 
   function leave() {
+    if (pressed) return close()
+    dismissedAt = undefined
     keep()
     closing = task.delay(0.14, () => {
       closing = undefined
@@ -34,38 +39,70 @@ function createNavigation(env, state, animation) {
     })
   }
 
-  function hover(ratio, count) {
+  // Offsets are relative to the center so loading more ticks cannot move a
+  // stationary pointer. Map the first and last tick centers to the endpoints.
+  function ratioAt(offset, height, count) {
+    return Math.max(0, Math.min(1, 0.5 + offset / (height - height / count)))
+  }
+
+  function preview(id, offset, height, count) {
+    if (!id || !state.positions.has(id)) return close()
     keep()
-    hoverRatio = ratio
-    animation.move(ratio * (count - 1))
-    const id = state.rows[indexAt(ratio, state.rows.length)]?.id
-    if (id === state.previewId) return
+    if (state.previewOffset === offset && state.previewId === id) return
+    animation.move(ratioAt(offset, height, count) * (count - 1))
+    const same = id === state.previewId
+    state.previewOffset = offset
     state.previewId = id
     state.previewChanged.Fire()
+    if (same) return
+    state.previewReady = false
     hoverLoad?.cancel()
-    hoverLoad = task.delay(0.08, () => {
+    // Only request original replies once the pointer settles on a prompt.
+    hoverLoad = task.delay(pressed ? 0.18 : 0.08, () => {
       hoverLoad = undefined
-      if (state.previewId === id) state.demand(id)
+      if (state.previewId !== id) return
+      state.previewReady = true
+      state.demand(id)
     })
   }
 
-  function press(y, ratio) {
-    // A page can arrive between hover, press and release. Keep the prompt the user saw.
-    const id =
-      hoverRatio === ratio && state.previewId ? state.previewId : state.rows[indexAt(ratio, state.rows.length)]?.id
-    pressed = { y, id }
-    env.Layout.Focus("history-rail")
+  function hover(offset, height, count) {
+    if (pressed || dismissedAt === offset) return
+    dismissedAt = undefined
+    if (state.previewId && state.previewOffset === offset) return keep()
+    const index = indexAt(ratioAt(offset, height, count), state.rows.length)
+    preview(state.rows[index]?.id, offset, height, count)
   }
 
-  function release(y) {
-    const down = pressed
-    pressed = undefined
-    if (down && Math.abs(y - down.y) <= 3) jump(down.id)
+  function drag(event, height, count) {
+    if (event.cancelled) return close()
+    const offset = event.y - height / 2
+    if (event.phase === "down") {
+      // Row arrays are snapshots. Keep the same scale through pagination and
+      // streaming, and resolve the selected ID against the live map on release.
+      const rows = state.rows
+      const visible = state.previewOffset === offset ? state.positions.get(state.previewId) : undefined
+      const index = visible ?? indexAt(ratioAt(offset, height, count), rows.length)
+      pressed = { offset, rows, index, height, count, fine: event.shift, dragging: false }
+      env.Layout.Focus("history-rail")
+      return preview(rows[index]?.id, offset, height, count)
+    }
+    if (!pressed) return
+    const delta = offset - pressed.offset
+    if (pressed.dragging || Math.abs(delta) > 3) {
+      pressed.dragging = true
+      const { rows, index, fine } = pressed
+      const next = fine
+        ? Math.max(0, Math.min(rows.length - 1, index + Math.trunc(delta / 4)))
+        : indexAt(ratioAt(offset, pressed.height, pressed.count), rows.length)
+      preview(rows[next].id, offset, height, count)
+    }
+    if (pressed && event.phase === "up") jump(state.previewId)
   }
 
   function jump(id) {
-    if (!state.positions.has(id) || !state.current(env.Sessions.Routed())) return
     close()
+    if (!state.positions.has(id) || !state.current(env.Sessions.Routed())) return
     if (env.Timeline.ScrollToMessage(state.route.id, id, { highlight: true })) {
       state.position.follow()
       state.activate(id)
@@ -102,7 +139,7 @@ function createNavigation(env, state, animation) {
     state.preferences.rail.Set(state.railVisible)
   }
 
-  return { keep, leave, hover, press, release, jump, key, close, toggle }
+  return { keep, leave, hover, drag, jump, key, close, toggle }
 }
 
 module.exports = { createNavigation, indexAt }

@@ -348,20 +348,131 @@ test("stream refresh coalesces ticks and immediately refreshes on completion", a
   expect(w.calls.filter((path) => path.includes("/message?"))).toHaveLength(2)
 })
 
-test("a vertical drag does not jump, a click does and reduced motion requires no animation frame", () => {
+function railGesture(w: ReturnType<typeof windowFixture>) {
+  const canvas = w.rail().args[1][0]
+  const drag = canvas.args[1][0].args[0].onDrag
+  return {
+    move: (y: number) => canvas.args[0].onPointerMove({ y, ny: y / canvas.args[0].h }),
+    down: (y: number, shift = false) => drag({ phase: "down", x: 18, y, shift }),
+    drag: (y: number) => drag({ phase: "move", x: 18, y }),
+    up: (y: number, x = 18, cancelled = false) => drag({ phase: "up", x, y, cancelled }),
+    label: () => w.preview()?.args[1][0].args[0].label,
+  }
+}
+
+test("drag previews without scrolling or fetching every target, then jumps once on release", () => {
   const w = windowFixture()
   w.services.App.ReducedMotion = () => true
-  const canvas = w.rail().args[1][0].args[0]
-  canvas.onPointerMove({ ny: 0 })
+  const g = railGesture(w)
+  g.move(0)
   expect(w.frames).toHaveLength(0)
   expect(w.rail().args[1][0].args[0].shapes[0].rect[2]).toBe(28)
-  canvas.onPointerDown({ button: "left", y: 20 })
-  canvas.onPointerMove({ ny: 1, buttons: 1 })
-  canvas.onPointerUp({ button: "left", ny: 1, y: 240 })
+  g.down(0)
+  for (let y = 1; y <= 120; y++) g.drag(y)
+  expect(g.label()).toBe("Prompt 500")
+  g.drag(239)
+  expect(g.label()).toBe("Prompt 999")
   expect(w.jumps).toBeEmpty()
-  canvas.onPointerDown({ button: "left", ny: 1, y: 239 })
-  canvas.onPointerUp({ button: "left", ny: 1, y: 239 })
+  g.move(239)
+  g.up(239)
+  g.up(239)
+  w.flush()
   expect(w.jumps).toEqual(["u999"])
+  expect(w.preview()).toBeNull()
+  expect(w.calls).toBeEmpty()
+})
+
+test("Shift drag moves one prompt per four points, clamps and handles a coalesced release", () => {
+  const w = windowFixture()
+  const g = railGesture(w)
+  g.down(120, true)
+  g.drag(132)
+  expect(g.label()).toBe("Prompt 503")
+  g.drag(116)
+  expect(g.label()).toBe("Prompt 499")
+  g.up(112)
+  g.down(4, true)
+  g.up(0)
+  g.down(235, true)
+  g.up(239)
+  expect(w.jumps).toEqual(["u498", "u0", "u999"])
+})
+
+test("cancelled, outside, hidden and stale session drags cannot commit", () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const g = railGesture(w)
+  for (const cancel of [
+    () => g.up(80, 18, true),
+    () => g.up(80, -1),
+    () => w.rail().args[0].onHover({ entered: false }),
+    () => w.rail().args[0].onKey({ keyName: "Escape" }),
+    () => w.services.Sessions.RoutedChanged.Fire(),
+    () => w.set("rail", false),
+  ]) {
+    g.down(120)
+    g.drag(80)
+    cancel()
+    g.up(80)
+    expect(w.preview()).toBeNull()
+    w.flush()
+  }
+  expect(w.calls).toBeEmpty()
+  expect(w.jumps).toBeEmpty()
+})
+
+test("a prepend during drag preserves the card position and the gesture's prompt range", async () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const request = w.services.Server.RequestAsync
+  w.services.Server.RequestAsync = async (...args) => {
+    const res = await request(...args)
+    if (args[1].includes("limit=")) {
+      const older = args[1].includes("cursor=")
+      Object.assign(res.json, {
+        data: Array.from({ length: 100 }, (_, i) => ({
+          type: "user", id: "u" + ((older ? -1 : 99) - i), time: { created: 1 }, text: "prompt",
+        })),
+        cursor: older ? {} : { next: "page" },
+      })
+    }
+    return res
+  }
+  const g = railGesture(w)
+  g.down(210)
+  g.drag(1)
+  const top = w.preview().args[0].pin.top
+  w.flush()
+  await Promise.all(w.jobs)
+  w.flush()
+  await Promise.all(w.jobs)
+  expect(w.list().count).toBe(1100)
+  expect(w.preview().args[0].pin.top).toBe(top)
+  g.drag(120)
+  expect(g.label()).toBe("Prompt 500")
+  g.up(120)
+  expect(w.jumps).toEqual(["u500"])
+})
+
+test("stream growth does not rescale a drag, and a removed target cannot redirect a jump", async () => {
+  const w = windowFixture()
+  w.services.App.ReducedMotion = () => true
+  const g = railGesture(w)
+  g.down(5)
+  w.changeCount(1200)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  g.drag(120)
+  expect(g.label()).toBe("Prompt 500")
+  g.up(120)
+  g.down(10)
+  g.drag(235)
+  w.changeCount(800)
+  w.services.Timeline.Changed.Fire()
+  w.flush()
+  await Promise.all(w.jobs)
+  g.up(235)
+  expect(w.jumps).toEqual(["u500"])
 })
 
 test("a failed history request keeps the timeline visible and retry restores original message details", async () => {
@@ -408,14 +519,13 @@ test("idle status triggers a final read while a closed panel defers reads until 
 test("a click keeps its preview target if the index grows under the pointer", () => {
   const w = windowFixture()
   w.services.App.ReducedMotion = () => true
-  const pointer = { button: "left", ny: 0.5, y: 120 }
-  w.rail().args[1][0].args[0].onPointerMove(pointer)
+  const g = railGesture(w)
+  g.move(120)
   w.changeCount(1010)
   w.services.Timeline.Changed.Fire()
   w.flush()
-  const canvas = w.rail().args[1][0].args[0]
-  canvas.onPointerDown(pointer)
-  canvas.onPointerUp(pointer)
+  g.down(120)
+  g.up(122)
   expect(w.jumps).toEqual(["u500"])
 })
 
@@ -647,6 +757,17 @@ test("expanding a stale panel without focus schedules just one fresh read", asyn
   expect(w.calls).toHaveLength(4)
 })
 
+test("the rail starts on without opening History and respects the header clock after restart", () => {
+  const w = windowFixture()
+  expect(w.settings.get("rail").render({}).args[0].checked).toBe(true)
+  expect(w.rail()).toBeTruthy()
+  const clock = w.slots.get("toggle").render({}, w.props).args[0]
+  expect(clock.pressed).toBe(true)
+  clock.onPress()
+  expect(w.rail()).toBeNull()
+  expect(windowFixture(undefined, w.saved).rail()).toBeNull()
+})
+
 test("the global rail preference survives restart, session switches and external changes", () => {
   const first = windowFixture()
   first.commands.get("toggle").run()
@@ -773,7 +894,7 @@ test("a completed turn's wider context window survives a restart without persist
   expect(JSON.stringify(Array.from(w.saved))).not.toContain("private")
 })
 
-test("all three native settings persist independently without resetting older preferences", () => {
+test("rail and panel settings persist independently without resetting older preferences", () => {
   const saved = new Map<string, any>([
     ["railVisible", false],
     ["historyPosition/local/s", { first: "u4", last: "u8" }],
@@ -784,13 +905,11 @@ test("all three native settings persist independently without resetting older pr
   expect(w.panel.enabled()).toBe(true)
   expect(w.list().scrollToIndex).toBe(8)
   w.set("panel", false)
-  w.set("projects", false)
   w.commands.get("toggle").run()
   const b = windowFixture(undefined, saved)
   expect(b.rail()).toBeTruthy()
   expect(b.panel.enabled()).toBe(false)
   expect(b.commands.get("open").enabled()).toBe(false)
-  expect(b.settings.get("projects").render({}).args[0].checked).toBe(false)
   b.set("panel", true)
   expect(b.list().scrollToIndex).toBe(8)
   expect(b.commands.get("open").enabled()).toBe(true)
@@ -825,32 +944,6 @@ test("disabling History stops panel reads, including pending ones, while rail pr
   expect(w.rail()).toBeTruthy()
 })
 
-test("project hover, copy, cancellation and disabled surfaces are independent of history", () => {
-  const w = windowFixture()
-  const props = { active: true, directory: "/feature", server: "local" }
-  const render = (id: string) => w.slots.get(id).render({}, props)
-  const header = () => render("project-current")
-  expect(header()).toBeTruthy()
-  expect(w.resourceCalls).toEqual([])
-  header().args[0].onHover({ entered: true })
-  w.flush()
-  expect(JSON.stringify(header()).replaceAll("\u200b", "")).toContain("/repo")
-  expect(w.resourceCalls).toEqual(["/api/project", "/api/vcs?location%5Bdirectory%5D=%2Ffeature"])
-  header().args[0].onPress()
-  expect(w.clipboard).toEqual(["/feature"])
-  header().args[0].onHover({ entered: true })
-  w.set("projects", false)
-  w.flush()
-  w.resourceCalls.length = 0
-  for (const id of ["project-current", "project-folders", "project-list"]) expect(render(id)).toBeNull()
-  expect(w.resourceCalls).toEqual([])
-  expect(w.calls).toEqual([])
-  expect(w.rail()).toBeTruthy()
-  w.set("projects", true)
-  expect(header().args[1].at(-1).args[0].open).toBe(false)
-  expect(render("project-list")).toBeTruthy()
-})
-
 test("settings hide both window overlays and cancel delayed preview reads", () => {
   const w = windowFixture()
   w.rail().args[1][0].args[0].onPointerMove({ ny: 1 })
@@ -863,4 +956,52 @@ test("settings hide both window overlays and cancel delayed preview reads", () =
   w.services.App.Route = () => ({ kind: "session" })
   expect(w.rail()).toBeTruthy()
   expect(w.preview()).toBeNull()
+})
+
+test("project details appear only in the session header and only on hover", () => {
+  const w = windowFixture()
+  expect(Array.from(w.slots.keys()).sort()).toEqual(["preview", "project-current", "rail", "toggle"])
+  const slot = w.slots.get("project-current")
+  expect(slot.at).toBe("session.header")
+  const props = { ...w.props, directory: "/feature", server: "local" }
+  const header = () => slot.render({}, props)
+  expect(slot.render({}, { ...props, active: false })).toBeNull()
+  expect(slot.render({}, w.props)).toBeNull()
+  const button = header().args[0]
+  button.onHover({ entered: true })
+  expect(w.resourceCalls).toEqual([])
+  w.flush()
+  const card = JSON.stringify(header()).replaceAll("\u200b", "")
+  expect(card).toContain("/repo")
+  expect(card).toContain("/feature")
+  expect(card).toContain("test")
+  expect(w.resourceCalls).toEqual(["/api/project", "/api/vcs?location%5Bdirectory%5D=%2Ffeature"])
+  button.onPress()
+  expect(w.clipboard).toEqual(["/feature"])
+  button.onHover({ entered: false })
+  expect(header().args[1].at(-1).args[0].open).toBe(false)
+})
+
+test("leaving the folder, switching sessions or disabling the setting cancels a pending hover", () => {
+  const w = windowFixture()
+  const header = () => w.slots.get("project-current").render({}, { ...w.props, directory: "/feature" })
+  const hover = header().args[0].onHover
+  for (const cancel of [
+    () => hover({ entered: false }),
+    () => w.services.Sessions.RoutedChanged.Fire(),
+    () => w.services.App.RouteChanged.Fire({ kind: "settings" }),
+  ]) {
+    hover({ entered: true })
+    cancel()
+    w.flush()
+    expect(header().args[1].at(-1).args[0].open).toBe(false)
+  }
+  hover({ entered: true })
+  w.set("projects", false)
+  w.flush()
+  expect(header()).toBeNull()
+  w.set("projects", true)
+  expect(header().args[1].at(-1).args[0].open).toBe(false)
+  expect(w.resourceCalls).toEqual([])
+  expect(w.rail()).toBeTruthy()
 })

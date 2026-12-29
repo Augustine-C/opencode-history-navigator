@@ -8,10 +8,10 @@ function preview(env, props) {
   state.previewChanged.Version()
   const index = state.positions.get(state.previewId)
   if (index === undefined || props.sessionId !== state.route?.id || state.rows.length < 2) return null
-  const { height, railHeight, cardPin, cardWidth: width } = placement(env, props, state.rows.length)
+  const { height, cardPin, cardWidth: width } = placement(env, props, state.rows.length)
   if (width < 100) return null
-  const progress = index / (state.rows.length - 1)
-  const center = height / 2 + (progress - 0.5) * railHeight
+  // Paging changes the row index even when the pointer has not moved.
+  const center = height / 2 + state.previewOffset
   const top = Math.max(8, Math.min(height - 132, center - 50))
   return ui.box(
     {
