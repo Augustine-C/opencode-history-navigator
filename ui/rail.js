@@ -16,16 +16,22 @@ function rail(env, props) {
   const { position, strength } = animation.state
   const ink = Theme.Resolve("icon-base").slice(0, 7)
   const accent = Theme.Resolve("accent")
+  const stars = new Set()
+  for (const id of env.favorites.current()) {
+    const index = state.positions.get(id)
+    if (index !== undefined) stars.add(indexAt(index / (total - 1), count))
+  }
   /** @type {CanvasOp[]} */
   const shapes = []
   for (let i = 0; i < count; i++) {
     const { width, opacity } = markerStyle(i - position, strength)
+    const saved = stars.has(i)
     const alpha = Math.round(opacity * 255).toString(16)
     shapes.push({
       kind: "rect",
       rect: [rtl ? 4 : railWidth - 4 - width, pitch * (i + 0.5) - 1, width, 2],
       radius: 1,
-      fill: i === marked ? accent : ink + alpha,
+      fill: saved ? "#D99B16" : i === marked ? accent : ink + alpha,
     })
   }
 

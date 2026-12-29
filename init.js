@@ -1,3 +1,5 @@
+const { createFavorites } = require("./state/favorites")
+const { star } = require("./ui/favorites")
 const plugin = require("@opencode/plugin")
 const { createStore } = require("./state/store")
 const { createNavigation } = require("./state/navigation")
@@ -29,7 +31,25 @@ module.exports = plugin.defineWindow((ctx) => {
   registerProjectPeek(env, preferences.projects)
   const animation = createAnimation(ctx, env.App)
   const nav = createNavigation(env, state, animation)
-  const runtime = { ...env, state, animation, nav }
+  const favorites = createFavorites(env, state)
+  const runtime = { ...env, state, animation, nav, favorites }
+
+  ctx.AddSlot({
+    id: "favorite",
+    at: "session.message.menu",
+    render: (_, props) => env.Sessions.Routed()?.id === props.sessionId
+      ? star(runtime, props.messageId, props.text, props.role, true)
+      : null,
+  })
+  ctx.AddCommand({
+    id: "favorites",
+    title: favorites.t("title"),
+    enabled: () => panelEnabled() && !!env.Sessions.Routed(),
+    run: () => {
+      favorites.show(true)
+      env.Layout.OpenPanel("history")
+    },
+  })
 
   ctx.AddSlot({
     id: "rail",
@@ -66,13 +86,17 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "open",
     title: env.I18n.T("history.open"),
     enabled: () => panelEnabled() && !!env.Sessions.Routed(),
-    run: () => env.Layout.OpenPanel("history"),
+    run: () => {
+      favorites.show(false)
+      env.Layout.OpenPanel("history")
+    },
   })
 
   function reset(session) {
     nav.close()
     animation.stop()
     state.routeTo(session)
+    favorites.index()
   }
 
   let visible = true

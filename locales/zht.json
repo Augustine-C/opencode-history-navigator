@@ -9,5 +9,17 @@
   "peek.root": "專案主目錄",
   "peek.working": "工作目錄",
   "peek.copy": "按一下複製路徑",
-  "peek.copied": "已複製路徑"
+  "peek.copied": "已複製路徑",
+  "favorites.title": "收藏",
+  "favorites.add": "加入收藏",
+  "favorites.remove": "取消收藏",
+  "favorites.back": "全部歷史",
+  "favorites.session": "目前對話",
+  "favorites.project": "目前專案",
+  "favorites.all": "全部",
+  "favorites.empty": "尚無收藏。點擊訊息或預覽中的星號即可收藏。",
+  "favorites.unavailable": "無法開啟對話，已保留收藏。",
+  "favorites.server": "請切換到原伺服器後開啟收藏。",
+  "favorites.user": "提問",
+  "favorites.assistant": "回覆"
 }

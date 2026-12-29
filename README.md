@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.2.0.zip -d dist/local
+unzip -o dist/history-navigator-1.3.0.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
@@ -79,11 +79,19 @@ History rows and rail cards show the prompt as a single bold line above a quiete
 - For precise navigation in long conversations, hold **Shift** when starting a drag. Moving four logical pixels up or down selects the previous or next prompt. The drag keeps the prompt order it started with, even if older pages load or new messages arrive.
 - Focus the rail and use **↑ / ↓** to move one prompt, **Page Up / Page Down** to move ten, **Home / End** to reach the first or last indexed prompt, or **Escape** to dismiss a preview. Reduced motion makes width changes immediate.
 
+## Favorites
+
+Choose **Add to favorites** in a prompt or reply menu, or click the star on a History row or rail preview to save the prompt. A gold rail mark means that at least one indexed message at that position is saved. Click a filled star to remove a favorite.
+
+Open **Favorites** from the command palette or the History panel. Filter by **Session**, **Project** or **All**. Click a result to jump to its message, even in another session known to the active server. Switch back to the original server for remote favorites. Missing or deleted messages may no longer open. Favorites remain until you remove them.
+
+Favorites are local to Desktop and shared across its windows. Each record stores server, project, session and message identifiers, a folder label, a short session title, message role, date and up to 72 characters of message text. A project without an ID uses its directory as the project key. These details can include sensitive text. Favorites use a separate store without the 50-session eviction policy.
+
 ## Saved preferences
 
 Desktop remembers the rail toggle across conversations and restarts. After you scroll History by hand, reopening the panel restores the messages you were reading. The virtual list restores by message ID, so the pixel offset may change when rows wrap or the window is resized. If needed, History reads older pages while the panel is visible. When the saved prompt no longer exists, History follows the active prompt.
 
-OpenCode keeps the position and context window records separately for each server, folder and session. Each setting retains the 50 most recently used sessions. The plugin saves only the module switches and message IDs in Desktop's local plugin store. Message text, Markdown previews and token counts stay in memory.
+OpenCode keeps the position and context window records separately for each server, folder and session. Each setting retains the 50 most recently used sessions. Outside of favorites, the plugin saves only the module switches and message IDs. Full history pages and token counts stay in memory.
 
 ## Read the numbers
 

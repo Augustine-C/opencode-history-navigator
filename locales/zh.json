@@ -9,5 +9,17 @@
   "peek.root": "项目主目录",
   "peek.working": "工作目录",
   "peek.copy": "点击复制路径",
-  "peek.copied": "已复制路径"
+  "peek.copied": "已复制路径",
+  "favorites.title": "收藏",
+  "favorites.add": "添加收藏",
+  "favorites.remove": "取消收藏",
+  "favorites.back": "全部历史",
+  "favorites.session": "当前会话",
+  "favorites.project": "当前项目",
+  "favorites.all": "全部",
+  "favorites.empty": "暂无收藏。点击消息或预览中的星标即可收藏。",
+  "favorites.unavailable": "无法打开会话，已保留收藏。",
+  "favorites.server": "请切换到原服务器后打开收藏。",
+  "favorites.user": "提问",
+  "favorites.assistant": "回复"
 }

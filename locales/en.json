@@ -45,5 +45,17 @@
   "peek.root": "Project directory",
   "peek.working": "Working directory",
   "peek.copy": "Click to copy path",
-  "peek.copied": "Path copied"
+  "peek.copied": "Path copied",
+  "favorites.title": "Favorites",
+  "favorites.add": "Add to favorites",
+  "favorites.remove": "Remove from favorites",
+  "favorites.back": "All history",
+  "favorites.session": "Session",
+  "favorites.project": "Project",
+  "favorites.all": "All",
+  "favorites.empty": "No favorites here yet. Select a star on a message or preview to save it.",
+  "favorites.unavailable": "Session unavailable. The favorite is still saved.",
+  "favorites.server": "Switch to the original server to open this favorite.",
+  "favorites.user": "Prompt",
+  "favorites.assistant": "Reply"
 }

@@ -92,7 +92,7 @@ function createStore(env) {
   // Switching tabs or folding the pane does not close History. Check again
   // when delayed work runs, even if the last focus event was ours.
   function panelVisible() {
-    if (!preferences.panel.Get()) return false
+    if (state.showFavorites || !preferences.panel.Get()) return false
     if (env.Layout.Narrow()) return mobile
     return state.route && env.Layout.PanelState("history", state.route.id) === "visible"
   }

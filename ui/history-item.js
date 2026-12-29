@@ -1,3 +1,4 @@
+const { star } = require("./favorites")
 const ui = require("@opencode/ui")
 const { singleLine } = require("./summary")
 const { contextLabel } = require("./context-tooltip")
@@ -50,6 +51,7 @@ function historyItem(env, row, index, preview) {
           truncate: true,
         }),
         ui.text(number, { size: 11, color: "text-muted", tabular: true, noWrap: true }),
+        star(env, row.id, row.user.text),
       ]),
       reply.length
         ? ui.rich(reply, {

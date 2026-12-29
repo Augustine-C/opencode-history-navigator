@@ -87,7 +87,7 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
       },
     },
     System: { Now: () => 1000, CopyText: (text: string) => clipboard.push(text) },
-    Toast: { Success() {} },
+    Toast: { Success() {}, Info(_: string) {} },
     App: {
       Route: () => ({ kind: "session" }),
       RouteChanged: signal(),
@@ -960,7 +960,7 @@ test("settings hide both window overlays and cancel delayed preview reads", () =
 
 test("project details appear only in the session header and only on hover", () => {
   const w = windowFixture()
-  expect(Array.from(w.slots.keys()).sort()).toEqual(["preview", "project-current", "rail", "toggle"])
+  expect(Array.from(w.slots.keys()).sort()).toEqual(["favorite", "preview", "project-current", "rail", "toggle"])
   const slot = w.slots.get("project-current")
   expect(slot.at).toBe("session.header")
   const props = { ...w.props, directory: "/feature", server: "local" }
@@ -1004,4 +1004,89 @@ test("leaving the folder, switching sessions or disabling the setting cancels a 
   expect(header().args[1].at(-1).args[0].open).toBe(false)
   expect(w.resourceCalls).toEqual([])
   expect(w.rail()).toBeTruthy()
+})
+
+function favoriteFixture(w: ReturnType<typeof windowFixture>) {
+  return {
+    menu(id: string, text = "My prompt", role = "user") {
+      return w.slots.get("favorite").render({}, { sessionId: w.session.id, messageId: id, role, text }).args[0]
+    },
+    panel: () => w.panel.render({}, w.props),
+    scope: (n: number) => w.panel.render({}, w.props).args[1][1].args[1][n].args[0].onPress(),
+    row: (i: number) => w.list().renderRow(i).args[1][0].args[1],
+    star: (item: any) => item.args[1][1].args[1][2].args[0],
+  }
+}
+
+test("native menu, virtual rows, preview and gold marks share the same persistent favorites", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  expect(w.slots.get("favorite").at).toBe("session.message.menu")
+  f.menu("u999", "🪴".repeat(75) + "private tail").onPress()
+  expect(w.saved.get("favorites")[0].excerpt).toBe("🪴".repeat(71) + "…")
+  expect(f.star(w.list().renderRow(999).args[1][0]).pressed).toBe(true)
+  expect(w.rail().args[1][0].args[0].shapes[23].fill).toBe("#D99B16")
+  railGesture(w).move(239)
+  f.star(w.preview().args[1][0]).onPress()
+  expect(w.saved.get("favorites")).toEqual([])
+  expect(w.jumps).toBeEmpty()
+  f.star(w.list().renderRow(42).args[1][0]).onPress()
+  expect(favoriteFixture(windowFixture(undefined, w.saved)).menu("u42").pressed).toBe(true)
+  w.services.Store.Value("favorites", []).Set([])
+  expect(f.menu("u42").pressed).toBe(false)
+})
+
+test("favorites filter by server, project and session, and open the exact saved message", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  const route = (id: string, projectId: string, serverId = "local") => {
+    Object.assign(w.session, { id, projectId, serverId })
+    w.props.sessionId = id
+    w.services.Sessions.RoutedChanged.Fire()
+  }
+  route("one", "p")
+  f.menu("reply", "Answer", "assistant").onPress()
+  route("two", "p")
+  f.menu("same").onPress()
+  route("two", "p", "other")
+  expect(f.menu("same").pressed).toBe(false)
+  f.menu("same").onPress()
+  route("three", "q")
+  f.menu("last").onPress()
+  route("two", "p")
+  w.commands.get("favorites").run()
+  expect(w.list().count).toBe(4)
+  let target = ""
+  w.services.Timeline.ScrollToMessage = (session, id) => {
+    target = session + "/" + id
+    return true
+  }
+  f.row(1)[0].args[0].onPress()
+  expect(target).toBe("")
+  f.scope(0)
+  expect(w.list().count).toBe(1)
+  f.scope(1)
+  expect(w.list().count).toBe(2)
+  f.row(1)[0].args[0].onPress()
+  expect(target).toBe("one/reply")
+  w.services.Timeline.ScrollToMessage = () => false
+  f.row(1)[0].args[0].onPress()
+  expect(w.list().count).toBe(2)
+  f.row(1).at(-1).args[0].onPress()
+  expect(w.list().count).toBe(1)
+  expect(w.calls).toBeEmpty()
+})
+
+test("favorites survive the host's 50-session history position limit", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  w.changeCount(2)
+  for (let i = 0; i < 55; i++) {
+    w.session.id = w.props.sessionId = "session" + i
+    w.services.Sessions.RoutedChanged.Fire()
+    f.menu("u0").onPress()
+  }
+  const restored = windowFixture(undefined, w.saved)
+  restored.commands.get("favorites").run()
+  expect(restored.list().count).toBe(55)
 })
