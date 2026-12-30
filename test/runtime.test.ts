@@ -1326,3 +1326,25 @@ test("tag labels are searchable as displayed and name-only edits preserve legacy
   f.panel().args[1][2].args[1][0].args[0].editor.SetText(label)
   expect(w.list().count).toBe(1)
 })
+
+test("favorite buttons render stars even when Desktop cannot resolve custom SVG icons", () => {
+  const w = windowFixture()
+  const f = favoriteFixture(w)
+  const entry = f.panel().args[1][0].args[1].at(-1).args[0]
+  expect(entry.text).toBe("☆ favorites.title")
+  expect(entry.icon).toBeUndefined()
+  const button = f.star(w.list().renderRow(999).args[1][0])
+  expect(button.text).toBe("☆")
+  expect(button.icon).toBeUndefined()
+  expect(button.label).toBe("favorites.add")
+  button.onPress()
+  expect(f.menu("u999").text).toBe("★ favorites.remove")
+  railGesture(w).move(239)
+  expect(f.star(w.preview().args[1][0]).text).toBe("★")
+  entry.onPress()
+  const remove = f.row(0).at(-1).args[0]
+  expect(remove.text).toBe("★")
+  expect(remove.label).toBe("favorites.remove")
+  remove.onPress()
+  expect(f.menu("u999").text).toBe("☆ favorites.add")
+})

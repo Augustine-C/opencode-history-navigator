@@ -1,6 +1,22 @@
 const { formatTag, groupProjects } = require("../data/favorites")
 const ui = require("@opencode/ui")
 
+// Unresolved custom SVG names render as folders in Desktop. Keep the star
+// in the button text so the control also works without an icon directory.
+function starButton({ label, selected, onPress, showLabel }) {
+  const glyph = selected ? "★" : "☆"
+  return ui.button({
+    text: showLabel ? glyph + " " + label : glyph,
+    minW: 24,
+    size: "small",
+    variant: "ghost",
+    label,
+    help: showLabel ? undefined : label,
+    pressed: selected,
+    onPress,
+  })
+}
+
 function star(env, messageId, text, role = "user", menu = false) {
   const { favorites: f, Sessions } = env
   const session = Sessions.Routed()
@@ -8,14 +24,10 @@ function star(env, messageId, text, role = "user", menu = false) {
   f.changed.Version()
   const selected = f.get(messageId)
   const label = f.t(selected ? "remove" : "add")
-  return ui.button({
-    icon: selected ? "starred" : "star",
-    text: menu ? label : undefined,
-    size: "small",
-    variant: "ghost",
+  return starButton({
     label,
-    help: menu ? undefined : label,
-    pressed: !!selected,
+    selected: !!selected,
+    showLabel: menu,
     onPress: selected ? () => f.remove(selected) : () => f.add(session, messageId, text, role),
   })
 }
@@ -109,10 +121,10 @@ function favoriteRow({ favorites: f, I18n }, item) {
         ui.text(I18n.Date(item.created, "monthDayTime") + " · " + f.t(item.role), small),
       ]),
       iconButton("pencil-line", f.t("edit"), () => f.edit(item)),
-      iconButton("starred", f.t("remove"), () => f.remove(item)),
+      starButton({ label: f.t("remove"), selected: true, onPress: () => f.remove(item) }),
     ]),
     ui.divider(),
   ])
 }
 
-module.exports = { star, favoritePanel }
+module.exports = { star, starButton, favoritePanel }

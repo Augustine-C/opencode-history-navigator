@@ -1,6 +1,6 @@
 {
   "name": "opencode-history-navigator",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "exports": {
     "./gui-experimental": "./plugin.toml"
@@ -9,7 +9,6 @@
     "plugin.toml",
     "init.js",
     "data",
-    "icons",
     "locales",
     "state",
     "ui"

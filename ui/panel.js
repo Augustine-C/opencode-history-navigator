@@ -1,4 +1,4 @@
-const { favoritePanel } = require("./favorites")
+const { favoritePanel, starButton } = require("./favorites")
 const ui = require("@opencode/ui")
 const { historyItem } = require("./history-item")
 
@@ -31,10 +31,7 @@ function panel(env, props) {
         onPress: () => state.load(true),
       }),
     state.loading && ui.text(I18n.T("history.loading"), { size: 11, color: "text-muted" }),
-    ui.button({
-      icon: "star", text: env.favorites.t("title"), size: "small", variant: "ghost",
-      onPress: () => env.favorites.show(true),
-    }),
+    starButton({ label: env.favorites.t("title"), showLabel: true, onPress: () => env.favorites.show(true) }),
   ])
   return ui.col({ w: "full", h: "full", gap: 4 }, [
     header,
