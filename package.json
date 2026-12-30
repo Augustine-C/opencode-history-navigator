@@ -17,7 +17,7 @@
   "license": "MIT",
   "scripts": {
     "test": "bun test ./test",
-    "package:zip": "bun run scripts/package.ts",
+    "package:zip": "bun run scripts/package.mts",
     "check": "bun run test && bun run package:zip"
   }
 }

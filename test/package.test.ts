@@ -23,3 +23,9 @@ test("Git installation requires no npm preparation in the bundled OpenCode CLI",
     expect(pkg.scripts).not.toHaveProperty(key)
   }
 })
+
+test("Desktop reload skips the Bun-only packaging script in source installations", () => {
+  // The Desktop module scanner includes JS/JSX/TS/TSX even outside package.json files.
+  const entry = pkg.scripts["package:zip"].split(" ").at(-1)!
+  expect(entry).not.toMatch(/\.(js|jsx|ts|tsx)$/)
+})
