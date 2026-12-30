@@ -1,27 +1,57 @@
 const ui = require("@opencode/ui")
 const { wrapPath, currentProject, countChats } = require("../data/projects")
 
+function sameTarget(a, b) {
+  return !!a && a.sessionId === b.sessionId && a.server === b.server && a.directory === b.directory
+}
+
+// Desktop can restore the tab before its session record. The session header
+// then has an empty directory, while App.Route still knows the tab's path.
+function headerTarget(props, route) {
+  const routed = route.kind === "session" && props.sessionId && route.sessionId === props.sessionId
+  // App.Route uses "sidecar" for the local service, Sessions uses "local".
+  const routeServer = route.server === "sidecar" ? "local" : route.server
+  const server = props.server === "sidecar" ? "local" : props.server
+  const matches = routed && (!server || !routeServer || server === routeServer)
+  const directory = props.directory || (matches && route.directory)
+  if (!directory) return
+  return { sessionId: props.sessionId, directory, server: server || (matches ? routeServer : undefined) }
+}
+
 function registerProjectPeek({ ctx, App, Server, Sessions, System, I18n }, enabled) {
   const Toast = ctx.GetService("Toast")
   const t = (key, params) => I18n.T("peek." + key, params)
   const changed = ctx.CreateSignal()
   let revision = 0
   let branchVersion = 0
+  let retry = false
   let hovered
   let timer
 
   function dismiss() {
-    timer?.cancel()
-    timer = undefined
     if (!hovered) return
     hovered = undefined
-    changed.Fire()
+    if (timer) {
+      timer.cancel()
+      timer = undefined
+    } else changed.Fire()
   }
 
-  function hover(props) {
+  function hover(target, entered) {
+    if (!entered) {
+      if (sameTarget(hovered, target)) dismiss()
+      return
+    }
+    if (sameTarget(hovered, target)) return
     dismiss()
+    hovered = target
     timer = task.delay(0.12, () => {
-      hovered = props
+      if (hovered !== target) return
+      timer = undefined
+      // Failed Server.Resource reads stay cached for the same version.
+      // Retry only on a fresh hover, never in a render loop.
+      if (retry) revision++
+      retry = false
       changed.Fire()
     })
   }
@@ -33,6 +63,7 @@ function registerProjectPeek({ ctx, App, Server, Sessions, System, I18n }, enabl
 
   function refresh() {
     revision++
+    retry = false
     if (hovered) changed.Fire()
   }
   Server.OnEvent("project.").Connect(refresh)
@@ -64,14 +95,19 @@ function registerProjectPeek({ ctx, App, Server, Sessions, System, I18n }, enabl
     ])
   }
 
+  function read(path, server, version) {
+    const result = Server.Resource(path, version, { server })
+    if (result.status === "error") retry = true
+    return result
+  }
+
   function card(row, server) {
     const count = countChats(Sessions.List({ server }), row)
     const branch =
       row.git &&
       Server.IsLive() &&
-      Server.Resource("/api/vcs?location%5Bdirectory%5D=" + Server.EncodeUri(row.path), revision + branchVersion, {
-        server,
-      }).json?.data?.branch?.current
+      read("/api/vcs?location%5Bdirectory%5D=" + Server.EncodeUri(row.path), server, revision + branchVersion)
+        .json?.data?.branch?.current
     const label = (key) => ui.text(t(key), { size: 11, color: "text-muted" })
     return ui.col({ w: 332, gap: 7, py: 4, px: 3 }, [
       line("folder", row.name, true),
@@ -88,21 +124,23 @@ function registerProjectPeek({ ctx, App, Server, Sessions, System, I18n }, enabl
   }
 
   function details(directory, server) {
-    const result = Server.IsLive() ? Server.Resource("/api/project", revision, { server }) : undefined
+    const result = Server.IsLive() ? read("/api/project", server, revision) : undefined
     let row = currentProject(result?.json, directory)
     if (!row.id && result?.status === "ready") {
       const url = "/api/location?location%5Bdirectory%5D=" + Server.EncodeUri(directory)
-      const location = Server.Resource(url, revision, { server }).json
+      const location = read(url, server, revision).json
       row = currentProject(result.json, directory, location)
     }
     return card(row, server)
   }
 
   function render(_, props) {
-    const { active, directory, server, sessionId } = props
-    if (!enabled.Get() || !active || !directory) return null
+    if (!enabled.Get() || !props.active) return null
+    const target = headerTarget(props, App.Route())
+    if (!target) return null
+    const { directory, server } = target
     changed.Version()
-    const open = hovered?.directory === directory && hovered.server === server && hovered.sessionId === sessionId
+    const open = !timer && sameTarget(hovered, target)
     return ui.row(
       {
         key: "header-current",
@@ -116,7 +154,7 @@ function registerProjectPeek({ ctx, App, Server, Sessions, System, I18n }, enabl
         role: "button",
         label: t("copy") + " " + directory,
         onPress: () => copy(directory),
-        onHover: (event) => (event.entered ? hover(props) : dismiss()),
+        onHover: (event) => hover(target, event.entered),
       },
       [
         ui.icon("folder", { size: 15, color: "text-muted" }),

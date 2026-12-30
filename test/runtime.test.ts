@@ -115,7 +115,7 @@ function windowFixture(reply?: string, saved = new Map<string, any>()) {
       IsLive: () => true,
       OnEvent: () => signal(),
       Connected: signal(),
-      Resource(path: string) {
+      Resource(path: string, _version?: number, _options?: { server?: string }): { status: string, json?: unknown } {
         resourceCalls.push(path)
         const json =
           path === "/api/project"
@@ -1347,4 +1347,85 @@ test("favorite buttons render stars even when Desktop cannot resolve custom SVG 
   expect(remove.label).toBe("favorites.remove")
   remove.onPress()
   expect(f.menu("u999").text).toBe("☆ favorites.add")
+})
+
+test("Peek uses the routed tab directory while header metadata is missing, only for that session and server", () => {
+  const w = windowFixture()
+  const slot = w.slots.get("project-current")
+  const props = { ...w.props, directory: "" }
+  const route = { kind: "session", sessionId: "s", directory: "/feature", server: "sidecar" }
+  const servers: Array<string | undefined> = []
+  const resource = w.services.Server.Resource
+  w.services.Server.Resource = (path, version, options) => {
+    servers.push(options?.server)
+    return resource(path, version, options)
+  }
+  w.services.App.Route = () => route
+  expect(slot.render({}, { ...props, sessionId: "other" })).toBeNull()
+  expect(slot.render({}, { ...props, server: "remote" })).toBeNull()
+  const button = slot.render({}, props).args[0]
+  button.onPress()
+  expect(w.clipboard).toEqual(["/feature"])
+  button.onHover({ entered: true })
+  expect(w.resourceCalls).toBeEmpty()
+  w.flush()
+  const loaded = { ...props, directory: "/feature", server: "local" }
+  expect(slot.render({}, loaded).args[1].at(-1).args[0].open).toBe(true)
+  expect(w.resourceCalls).toEqual(["/api/project", "/api/vcs?location%5Bdirectory%5D=%2Ffeature"])
+  expect(servers).toEqual(["local", "local"])
+  route.server = "remote"
+  const remote = slot.render({}, props)
+  expect(remote.args[1].at(-1).args[0].open).toBe(false)
+  expect(w.resourceCalls).toHaveLength(2)
+  remote.args[0].onHover({ entered: true })
+  w.flush()
+  expect(slot.render({}, props).args[1].at(-1).args[0].open).toBe(true)
+  expect(servers).toEqual(["local", "local", "remote", "remote"])
+})
+
+test("a late leave from a previous header cannot cancel the new preview", () => {
+  const w = windowFixture()
+  const slot = w.slots.get("project-current")
+  const first = slot.render({}, { ...w.props, directory: "/repo" })
+  const next = () => slot.render({}, { ...w.props, sessionId: "next", directory: "/feature" })
+  first.args[0].onHover({ entered: true })
+  w.services.Sessions.RoutedChanged.Fire()
+  next().args[0].onHover({ entered: true })
+  first.args[0].onHover({ entered: false })
+  w.flush()
+  expect(next().args[1].at(-1).args[0].open).toBe(true)
+  expect(w.resourceCalls).toEqual(["/api/project", "/api/vcs?location%5Bdirectory%5D=%2Ffeature"])
+})
+
+test("Peek retries a failed cached read on the next hover and refreshes after reconnect", () => {
+  const w = windowFixture()
+  const slot = w.slots.get("project-current")
+  const header = () => slot.render({}, { ...w.props, directory: "/feature" })
+  const versions = new Set<number>()
+  const resource = w.services.Server.Resource
+  w.services.Server.Resource = (path, version) => {
+    if (path === "/api/project") versions.add(version!)
+    if (versions.size === 1) return { status: "error", json: undefined }
+    return resource(path)
+  }
+  function enter() {
+    header().args[0].onHover({ entered: true })
+    w.flush()
+  }
+  enter()
+  expect(JSON.stringify(header())).toContain("feature")
+  header()
+  expect(versions.size).toBe(1)
+  header().args[0].onHover({ entered: false })
+  expect(versions.size).toBe(1)
+  enter()
+  expect(JSON.stringify(header())).toContain("test")
+  expect(versions.size).toBe(2)
+  w.services.Server.Connected.Fire(true)
+  header()
+  expect(versions.size).toBe(3)
+  header().args[0].onHover({ entered: false })
+  enter()
+  header()
+  expect(versions.size).toBe(3)
 })
