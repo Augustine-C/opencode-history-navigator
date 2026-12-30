@@ -46,7 +46,7 @@ For a local test, unpack the build into a separate directory so the hot reloader
 
 ```sh
 bun run package:zip
-unzip -o dist/history-navigator-1.4.2.zip -d dist/local
+unzip -o dist/history-navigator-1.4.3.zip -d dist/local
 opencode-desktop --plugin-dir "$PWD/dist/local/history-navigator" --plugin-hot
 ```
 
